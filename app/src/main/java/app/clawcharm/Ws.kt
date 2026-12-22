@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.util.Base64
 import java.io.BufferedInputStream

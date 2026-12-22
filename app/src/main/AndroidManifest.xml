@@ -37,19 +37,19 @@
         </activity>
 
         <activity android:name=".ChatActivity" android:exported="false"
-            android:theme="@style/Floating" android:taskAffinity="app.langosta.chat"
+            android:theme="@style/Floating" android:taskAffinity="app.clawcharm.chat"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 
 
         <activity android:name=".NoteActivity" android:exported="false"
-            android:theme="@style/Clear" android:taskAffinity="app.langosta.note"
+            android:theme="@style/Clear" android:taskAffinity="app.clawcharm.note"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 
         <activity android:name=".CallActivity" android:exported="false"
-            android:theme="@style/Call" android:taskAffinity="app.langosta.call"
+            android:theme="@style/Call" android:taskAffinity="app.clawcharm.call"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 

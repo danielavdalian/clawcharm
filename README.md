@@ -9,6 +9,8 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 - **Floating pet.** Tap to chat, hold to send a voice message, drag to move. Its six states show what your agent is doing.
 - **Live calls** with your agent that you can interrupt, on earpiece, speaker or headphones. Your agent can call you too.
 - **You choose each step of a call**: who listens, who answers quickly, who does the task and which voice speaks, from what your OpenClaw offers.
+- **Talk directly to your agent** in calls, or keep a fast model in between for small talk.
+- **Create a new agent** in your OpenClaw by describing it, and choose which other agents it may consult. In a chat or a call you can say "ask X".
 - **Set it up in your own words.** Say what to change and review it before it applies.
 - **Your own pet.** Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
 - **Two home screen widgets**, fingerprint/face/PIN lock, Material 3, dark mode and six languages (English, Spanish, French, German, Italian, Portuguese).
@@ -48,4 +50,4 @@ This gives the phone **owner access** to your agent, so approve only your own de
 | `docs/first-prototype/` | First mock-up, with simulated replies |
 | `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
 
-The package is still called `app.langosta.maqueta`, the project's first name. Changing it would make the app a different one for phones that already have it.
+The package is `app.clawcharm`. Up to version 3.2 it was `app.langosta.maqueta`, so 3.3 installs next to an older copy instead of updating it: connect the new app, then disconnect and uninstall the old one.

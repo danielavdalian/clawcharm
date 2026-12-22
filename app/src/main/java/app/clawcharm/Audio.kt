@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -199,7 +199,7 @@ class Route(private val ctx: Context, private val moved: () -> Unit) {
     }
     /** Como en una llamada normal: con el móvil en la oreja se apaga la pantalla y no se pulsa nada sin querer. */
     private val near = ctx.getSystemService(PowerManager::class.java).let { p ->
-        if (p.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) p.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "langosta:oreja").apply { setReferenceCounted(false) } else null }
+        if (p.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) p.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "clawcharm:oreja").apply { setReferenceCounted(false) } else null }
 
     fun open() { opened = true; before = am.mode.takeIf { it == AudioManager.MODE_NORMAL } ?: AudioManager.MODE_NORMAL; runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }; pick(); am.registerAudioDeviceCallback(cb, h) }
     fun close() {

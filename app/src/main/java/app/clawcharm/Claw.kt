@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.app.Application
 import android.content.Context
@@ -208,7 +208,10 @@ object Claw {
     class Own(val agent: String, val service: String, val id: String, val shape: JSONObject, val from: String)
     var own: Own? = null; private set
     val knowsOwn get() = Prefs.ownFor(app) == agentId
-    private val agentId get() = Prefs.agent(app).ifEmpty { sessionKey.split(':').getOrNull(1).orEmpty() }.ifEmpty { Ligera.agentId }
+    /** A quién puede consultar tu agente, según la última vez que se miró; vacío si no se sabe. */
+    val asks get() = Prefs.asks(app, agentId)
+    fun knowAsks(id: String, who: String) = Prefs.setAsks(app, id, who)
+    val agentId get() = Prefs.agent(app).ifEmpty { sessionKey.split(':').getOrNull(1).orEmpty() }.ifEmpty { Ligera.agentId }
     /** Por dónde se pide la voz. Si el servicio general y el de las llamadas ya son el mismo, manda el de las llamadas, que lleva la voz puesta. */
     val via get() = Prefs.voiceVia(app).let { if (it == "talk" && foreign) "" else if (it == "tts" && speechNow.isNotEmpty() && speechNow == ttsProvider) "" else it }
     /** El identificador de voz que elegiste solo sirve para el servicio en el que lo elegiste. */
@@ -222,7 +225,7 @@ object Claw {
     /** Solo la conexión de propietario puede verlo. */
     fun readVoice(then: () -> Unit = {}) = owner.request("config.get") { r, _ ->
         val cfg = r?.let { it.optJSONObject("config") ?: it.optJSONObject("resolved") }
-        if (cfg != null) { own = findVoice(cfg, agentId); Prefs.setOwn(app, own, agentId); cfgHash = r.optString("hash"); changed() }; then() }
+        if (cfg != null) { own = findVoice(cfg, agentId); Prefs.setOwn(app, own, agentId); Prefs.setAsks(app, agentId, Agentes.read(cfg, agentId)); cfgHash = r.optString("hash"); changed() }; then() }
     private var cfgHash = ""
     private val KEYS = listOf("speakerVoiceId", "speakerVoice", "voiceId", "voice", "voiceName")
     private fun findVoice(cfg: JSONObject, agent: String): Own? {
@@ -648,6 +651,11 @@ object Prefs {
     fun ear(c: Context) = p(c).getBoolean("ear", false)
     fun setEar(c: Context, v: Boolean) = p(c).edit().putBoolean("ear", v).apply()
     /** El modelo ligero que ya ha demostrado que sabe pasar los encargos. */
+    /** El modelo de la charla que había antes de hablar directo con tu agente. */
+    fun lightWas(c: Context) = p(c).getString("lightwas", "").orEmpty()
+    fun setLightWas(c: Context, v: String) = p(c).edit().putString("lightwas", v).apply()
+    fun asks(c: Context, id: String) = p(c).getString("asks_$id", "").orEmpty()
+    fun setAsks(c: Context, id: String, v: String) = p(c).edit().putString("asks_$id", v).apply()
     fun lightOk(c: Context) = p(c).getString("lightok", "").orEmpty()
     fun setLightOk(c: Context, v: String) = p(c).edit().putString("lightok", v).apply()
     /** Ignorar la tele y el ruido en las llamadas. */

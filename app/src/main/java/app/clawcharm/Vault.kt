@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.content.Context
 import android.os.Build
@@ -37,7 +37,7 @@ class Ident(private val seed: ByteArray) {
  * solo deja usar justo después de poner la huella o el PIN, así que sin eso no se puede ni leer.
  */
 object Vault {
-    private const val OPEN = "langosta.normal"; private const val LOCKED = "langosta.huella"; private const val FREE = "langosta.libre"
+    private const val OPEN = "clawcharm.normal"; private const val LOCKED = "clawcharm.huella"; private const val FREE = "clawcharm.libre"
     const val AUTH_SECONDS = 30
     private fun p(c: Context) = c.getSharedPreferences("vault", 0)
 

@@ -1,14 +1,14 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
-    namespace = "app.langosta.maqueta"
+    namespace = "app.clawcharm"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "app.langosta.maqueta"
+        applicationId = "app.clawcharm"
         minSdk = 29
         targetSdk = 34
-        versionCode = 25
-        versionName = "3.2"
+        versionCode = 26
+        versionName = "3.3"
         // -Psecure=false solo para poder hacer capturas al probar
         resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
         buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())

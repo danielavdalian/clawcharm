@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.content.Context
 import android.os.Handler
@@ -196,6 +196,8 @@ object Ligera {
         return l.takeLast(6).joinToString(" ") { (if (L.talk == "es") (if (it.who == 0) "Yo: " else "Tú: ") else if (it.who == 0) "Me: " else "You: ") + it.text.take(200) }.replace('[', '(').replace(']', ')')
     }
 
+    /** Para que sepa que «pregúntaselo a Luna» no va con ella. */
+    private fun others(head: String) = agents.filter { it.id != agentId }.map { it.name.ifEmpty { it.id } }.take(12).let { if (it.isEmpty()) "" else head + it.joinToString(", ") }
     private val ERRAND get() = L.pack.errand
     private fun passes(s: String) = "[[" in s || "PASAR" in s || Regex("^\\W*PASS\\b").containsMatchIn(s)
     private fun prompt(talk: Collection<Line>) = if (L.talk == "es") spanish(talk) else english(talk)
@@ -209,7 +211,7 @@ object Ligera {
         append("1. Conversation: you answer it yourself. This is the normal case. Greetings, thanks, comments, laughs, opinions, advice, ideas, explanations, general knowledge, sums, translations, the time, the date ")
         append("and questions whose answer is already in the conversation below. If it is not clear what they want, ask them.\n\n")
         append("2. Errand: reply only $p. It is when they ask to do, send, change, cancel, note down or remember something; to notify or tell something to another person; to look at their email, calendar, messages, files or projects; ")
-        append("up-to-the-minute information such as news, weather or prices; something about their life or work that is not in the conversation; or when they approve or correct a job $who is doing, or ask to speak to $who.\n\n")
+        append("up-to-the-minute information such as news, weather or prices; something about their life or work that is not in the conversation; or when they approve or correct a job $who is doing, ask to speak to $who, or want another agent to be asked or given a job${others("; the other agents are called ")}.\n\n")
         append("Examples:\n“Perfect, thanks a lot” → you answer\n“What did you say about the order?”, and it is in the conversation → you answer\n“How would you do it?” → you answer\n")
         append("“Tell Martha thanks” → $p\n“Okay, do it” → $p\n“Has anyone written to me?” → $p\n\n")
         append("You can only talk: never say you have done something or that you are going to do it.\n")
@@ -229,7 +231,7 @@ object Ligera {
         append("1. Conversación: contestas tú. Es lo normal. Saludos, agradecimientos, comentarios, risas, opiniones, consejos, ideas, explicaciones, cultura general, cuentas, traducciones, la hora, la fecha ")
         append("y las preguntas cuya respuesta ya está en la conversación de abajo. Si no queda claro qué quiere, pregúntaselo tú.\n\n")
         append("2. Encargo: responde solo $PASS. Es cuando pide que se haga, envíe, cambie, cancele, apunte o recuerde algo; que se avise o se diga algo a otra persona; mirar su correo, agenda, mensajes, archivos o proyectos; ")
-        append("datos de última hora como noticias, el tiempo o precios; algo de su vida o su trabajo que no está en la conversación; o cuando da permiso o corrige un trabajo de $agent, o pide hablar con $agent.\n\n")
+        append("datos de última hora como noticias, el tiempo o precios; algo de su vida o su trabajo que no está en la conversación; o cuando da permiso o corrige un trabajo de $agent, pide hablar con $agent, o quiere que se consulte o se encargue algo a otro agente${others("; los otros agentes se llaman ")}.\n\n")
         append("Ejemplos:\n«Perfecto, muchas gracias» → contestas tú\n«¿Qué me habías dicho del pedido?», y está en la conversación → contestas tú\n«¿Tú cómo lo harías?» → contestas tú\n")
         append("«Dile a Marta que gracias» → $PASS\n«Vale, hazlo» → $PASS\n«¿Me ha escrito alguien?» → $PASS\n\n")
         append("Tú solo puedes hablar: no digas que has hecho algo ni que lo vas a hacer.\n")

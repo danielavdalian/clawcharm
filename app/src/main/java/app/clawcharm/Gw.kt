@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.content.Context
 import android.os.Build
@@ -166,7 +166,7 @@ class Gw(
     companion object {
         const val CLIENT = "gateway-client"; const val VERSION = "1.0"
         fun awake(c: Context, ms: Long) = runCatching {
-            c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "langosta:aviso").acquire(ms) }
+            c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clawcharm:aviso").acquire(ms) }
     }
 }
 

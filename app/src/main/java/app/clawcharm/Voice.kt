@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.Manifest
 import android.content.ComponentName
@@ -42,7 +42,7 @@ object Voice {
     private val gw get() = Claw.owner
     private val now get() = SystemClock.elapsedRealtime()
     /** Solo tiempos, nunca lo que se dice. */
-    fun log(s: String) { Log.i("LangostaVoz", s) }
+    fun log(s: String) { Log.i("ClawcharmVoz", s) }
 
     // ---- Ciclo ----
     fun start(ctx: Context, call: Call) {
@@ -273,6 +273,8 @@ object Voice {
         val hint = if (hinted) "" else Claw.voiceHint() + (call.reason?.takeIf { it.isNotBlank() }?.let { if (L.talk == "es") "Me has llamado tú por esto: «$it». Te contesto: " else "You called me about this: “$it”. My answer: " } ?: "")
         hinted = true; firstSound = true; Ligera.toAgent(t); times.asked(now)
         Claw.send(t, voice = true, hint = hint, queueMode = mode)
+        // Hablando directo con tu agente no hay quien diga que está en ello: si tarda, lo dice la app, una vez por frase.
+        val g = gen; if (mode != "steer") h.postDelayed({ if (g == gen && c === call && !held && !sounding && call.phase in listOf(Mood.THINK, Mood.WORK) && call.caption.startsWith(tr("Tú: %s", "").trim())) feed("espera${++turns}", L.pack.wait[turns % 3], true) }, 6000)
     }
 
     private var handed = false; private var turns = 0

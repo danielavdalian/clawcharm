@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.animation.ValueAnimator
 import android.app.Service

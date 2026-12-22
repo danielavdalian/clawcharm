@@ -1,4 +1,4 @@
-package app.langosta.maqueta
+package app.clawcharm
 
 import android.media.MediaCodec
 import android.media.MediaDataSource
