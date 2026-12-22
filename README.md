@@ -49,3 +49,7 @@ This gives the phone **owner access** to your agent, so approve only your own de
 | `docs/screenshots/` | Screenshots |
 | `docs/first-prototype/` | First mock-up, with simulated replies |
 | `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
+
+## License
+
+Copyright (C) 2026 danielavdalian. Released under the [GNU General Public License v3.0](LICENSE): you may use, change and share it, and if you distribute a modified version you must share its source code under the same license. It comes with no warranty.
