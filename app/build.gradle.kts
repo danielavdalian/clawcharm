@@ -7,8 +7,8 @@ android {
         applicationId = "app.langosta.maqueta"
         minSdk = 29
         targetSdk = 34
-        versionCode = 24
-        versionName = "3.1"
+        versionCode = 25
+        versionName = "3.2"
         // -Psecure=false solo para poder hacer capturas al probar
         resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
         buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())

@@ -55,7 +55,7 @@ class Ajustes(private val a: MainActivity) {
     fun steps(): View = a.column(
         a.step(1, false, head("oir") { tr("Te escucha") }, live(14f) { tr("Pasa lo que dices a texto.") },
             line(tr("Modelo"), ::earsNow) { ears() },
-            switch(tr("Ignorar la tele y el ruido"), now = { Prefs.hush(a) }) { Prefs.setHush(a, it); redraw() }),
+            switch(tr("Cancelación de ruido (software)"), now = { Prefs.hush(a) }) { Prefs.setHush(a, it); redraw() }),
         a.step(2, false, head("pensar") { tr("Te contesta") },
             live(14f) { if (solo) tr("No hay modelo rápido: todo va directo a %s.", Ligera.agent) else tr("Si solo charlas, responde al momento y salta al paso 4. Si es un encargo, se lo pasa a %s.", Ligera.agent) },
             line(tr("Modelo"), { Ligera.model?.let { Ligera.nice(it) } ?: tr("Ninguno: siempre %s", Ligera.agent) }) { model() },
@@ -245,7 +245,7 @@ class Ajustes(private val a: MainActivity) {
         if (Claw.levels.isNotEmpty()) append("- call_thinking: ${list(Claw.levels + "auto")}. Now: ${Prefs.think(a).ifEmpty { "auto" }}. How much the agent thinks before answering in calls.\n")
         append("- handover_phrase: free text of up to $PHRASE characters, or \"auto\". Now: ${JSONObject.quote(Prefs.pass(a).ifEmpty { "auto" })}. Exactly what is said aloud in calls when a task is handed to the agent. Write only the words to say; write {agent} where the agent's name goes.\n")
         append("- style: free text, or \"\" to clear it. Now: ${JSONObject.quote(Prefs.style(a))}. How the person wants to be spoken to: tone, length, form of address. Write the complete new text, keeping what still applies, in the person's language. Leave out who does the tasks and what is said when handing them over: that is not style.\n")
-        append("- ignore_background: true or false. Now: ${Prefs.hush(a)}. In calls, ignores the TV, other voices and noise around: only a voice close to the phone is heard.\n")
+        append("- ignore_background: true or false. Now: ${Prefs.hush(a)}. The app calls it software noise cancellation. In calls, ignores the TV, other voices and noise around: only a voice close to the phone is heard.\n")
         append("- earpiece: true or false. Now: ${Prefs.ear(a)}. true plays calls at the ear, false on the loudspeaker.\n- floating_pet: true or false. Now: ${Prefs.pet(a)}. The lobster over other apps.\n")
         append("- pet_size: whole number from ${Prefs.PET_MIN} to ${Prefs.PET_MAX}, in percent. Now: ${Prefs.petSize(a)}. Size of the floating pet.\n- pet_name: free text of up to 24 characters. Now: ${JSONObject.quote(Prefs.petName(a))}. The pet's name.\n")
         append("- can_call_me: true or false. Now: ${Prefs.alerts(a)}. Whether the agent can notify and call this phone.\n- widget_text: true or false. Now: ${Prefs.widgetText(a)}. Show the answer's text on the widget.\n")
@@ -272,7 +272,7 @@ class Ajustes(private val a: MainActivity) {
         str("call_thinking")?.let(::auto)?.takeIf { (it.isEmpty() || it in Claw.levels) && it != Prefs.think(a) }?.let { l += Change("call_thinking", tr("Cuánto piensa en las llamadas"), thinkName(it), thinkName(Prefs.think(a))) { Prefs.setThink(a, it) } }
         str("handover_phrase")?.let(::auto)?.replace(Regex("\\s+"), " ")?.take(PHRASE)?.takeIf { it != Prefs.pass(a) }?.let { l += Change("handover_phrase", tr("Qué dice al pasar un encargo"), "«${Ligera.phrase(it)}»", "«${Ligera.phrase()}»") { Prefs.setPass(a, it) } }
         str("style")?.takeIf { it != Prefs.style(a) }?.let { l += Change("style", tr("Cómo quieres que te hable"), it.take(600).ifEmpty { tr("Sin indicaciones") }, Prefs.style(a).ifEmpty { tr("Sin indicaciones") }) { Prefs.setStyle(a, it) } }
-        bool("ignore_background", tr("Ignorar la tele y el ruido"), Prefs.hush(a)) { Prefs.setHush(a, it) }
+        bool("ignore_background", tr("Cancelación de ruido (software)"), Prefs.hush(a)) { Prefs.setHush(a, it) }
         bool("earpiece", tr("Llamadas en la oreja"), Prefs.ear(a)) { Prefs.setEar(a, it) }
         bool("floating_pet", tr("Mascota en pantalla"), Prefs.pet(a)) { if (it != Prefs.pet(a)) a.togglePet() }
         (j.opt("pet_size") as? Number)?.toInt()?.takeIf { it in Prefs.PET_MIN..Prefs.PET_MAX && it != Prefs.petSize(a) }?.let { l += Change("pet_size", tr("Tamaño de la mascota"), "$it %", "${Prefs.petSize(a)} %") { Prefs.setPetSize(a, it) } }

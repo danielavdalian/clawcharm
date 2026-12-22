@@ -152,7 +152,7 @@ class CallActivity : Activity() {
         val q = if (c == null) null else Prefs.hush(this)
         if (q != hush || quiet.childCount == 0) {
             hush = q; quiet.removeAllViews(); quiet.visibility = if (q == null) View.GONE else View.VISIBLE
-            if (q != null) quiet.addView(button(if (q) tr("Ignorando la tele y el ruido") else tr("Ignorar la tele y el ruido"), if (q) R.color.secondary else R.color.high, if (q) R.color.onsecondary else R.color.on, R.drawable.i_tv, 56, 20) { Voice.hush(!Prefs.hush(this)); render() }.apply { isSelected = q }, LinearLayout.LayoutParams(MATCH, dp(56)))
+            if (q != null) quiet.addView(button(tr("Cancelación de ruido (software)"), if (q) R.color.secondary else R.color.high, if (q) R.color.onsecondary else R.color.on, if (q) R.drawable.i_check else R.drawable.i_noise, 56, 20) { Voice.hush(!Prefs.hush(this)); render() }.apply { isSelected = q }, LinearLayout.LayoutParams(MATCH, dp(56)))
         }
         if (c == null) {
             top.text = tr("Te está llamando"); state.text = ""; note.text = ""; caption.text = ""; Art.show(face, Mood.IDLE)
