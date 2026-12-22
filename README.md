@@ -49,5 +49,3 @@ This gives the phone **owner access** to your agent, so approve only your own de
 | `docs/screenshots/` | Screenshots |
 | `docs/first-prototype/` | First mock-up, with simulated replies |
 | `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
-
-The package is `app.clawcharm`. Up to version 3.2 it was `app.langosta.maqueta`, so 3.3 installs next to an older copy instead of updating it: connect the new app, then disconnect and uninstall the old one.
