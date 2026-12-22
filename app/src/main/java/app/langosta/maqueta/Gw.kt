@@ -113,7 +113,7 @@ class Gw(
         val token = Vault.token(app, slot)?.optString("token") ?: shared
         val sig = me.sign(listOf("v3", me.id, CLIENT, mode, role, scopes.joinToString(","), ts, token.orEmpty(), nonce, "android", "android").joinToString("|"))
         val o = JSONObject().put("minProtocol", 4).put("maxProtocol", 4)
-            .put("client", JSONObject().put("id", CLIENT).put("displayName", "OpenCharm (${if (slot == "owner") tr("con huella") else tr("sin huella")})")
+            .put("client", JSONObject().put("id", CLIENT).put("displayName", "Clawcharm (${if (slot == "owner") tr("con huella") else tr("sin huella")})")
                 .put("version", VERSION).put("platform", "android").put("deviceFamily", "Android").put("modelIdentifier", Build.MODEL).put("mode", mode))
             .put("role", role).put("caps", JSONArray(caps)).put("locale", Locale.getDefault().toLanguageTag())
             .put("device", JSONObject().put("id", me.id).put("publicKey", me.pub).put("signature", sig).put("signedAt", ts).put("nonce", nonce))

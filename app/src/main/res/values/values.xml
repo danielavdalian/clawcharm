@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">OpenCharm</string>
+    <string name="app_name">Clawcharm</string>
     <color name="surface">#F4FAFA</color>
     <color name="lowest">#FFFFFF</color>
     <color name="container">#EAF3F3</color>

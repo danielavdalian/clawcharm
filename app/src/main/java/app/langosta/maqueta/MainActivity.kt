@@ -229,7 +229,7 @@ class MainActivity : Activity() {
         fun runtime(p: String, asked: Boolean, mark: () -> Unit, settings: Intent) {
             if (asked && !shouldShowRequestPermissionRationale(p)) startActivity(settings) else { mark(); requestPermissions(arrayOf(p), 1) }
         }
-        if (!Settings.canDrawOverlays(this)) ask(tr("Mostrarse sobre otras apps"), tr("Para que flote. Busca OpenCharm en la lista y actívala.")) {
+        if (!Settings.canDrawOverlays(this)) ask(tr("Mostrarse sobre otras apps"), tr("Para que flote. Busca Clawcharm en la lista y actívala.")) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             ask(tr("Notificaciones"), tr("Para que pueda avisarte y llamarte.")) {

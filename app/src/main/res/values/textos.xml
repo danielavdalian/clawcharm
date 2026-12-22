@@ -1,8 +1,8 @@
 <resources>
     <string name="w_big">Its status, with buttons to write, call or ask for the summary</string>
     <string name="w_small">Just its face and status</string>
-    <string name="w_big_name">OpenCharm, large</string>
-    <string name="w_small_name">OpenCharm, small</string>
+    <string name="w_big_name">Clawcharm, large</string>
+    <string name="w_small_name">Clawcharm, small</string>
     <string name="w_state">Relaxed</string>
     <string name="w_line">Nothing pending</string>
     <string name="w_write">Write</string>

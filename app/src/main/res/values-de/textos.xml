@@ -1,8 +1,8 @@
 <resources>
     <string name="w_big">Status und Schaltflächen zum Schreiben, Anrufen und für den Überblick</string>
     <string name="w_small">Nur Gesicht und Status</string>
-    <string name="w_big_name">OpenCharm, groß</string>
-    <string name="w_small_name">OpenCharm, klein</string>
+    <string name="w_big_name">Clawcharm, groß</string>
+    <string name="w_small_name">Clawcharm, klein</string>
     <string name="w_state">Entspannt</string>
     <string name="w_line">Nichts offen</string>
     <string name="w_write">Schreiben</string>

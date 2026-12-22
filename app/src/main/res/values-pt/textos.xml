@@ -1,8 +1,8 @@
 <resources>
     <string name="w_big">O seu estado e botões para escrever, ligar ou pedir o resumo</string>
     <string name="w_small">Só a cara e o estado</string>
-    <string name="w_big_name">OpenCharm, grande</string>
-    <string name="w_small_name">OpenCharm, pequeno</string>
+    <string name="w_big_name">Clawcharm, grande</string>
+    <string name="w_small_name">Clawcharm, pequeno</string>
     <string name="w_state">Tranquila</string>
     <string name="w_line">Nada pendente</string>
     <string name="w_write">Escrever</string>

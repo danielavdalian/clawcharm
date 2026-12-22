@@ -1,8 +1,8 @@
 <resources>
     <string name="w_big">Son état et des boutons pour écrire, appeler ou demander le résumé</string>
     <string name="w_small">Juste son visage et son état</string>
-    <string name="w_big_name">OpenCharm, grand</string>
-    <string name="w_small_name">OpenCharm, petit</string>
+    <string name="w_big_name">Clawcharm, grand</string>
+    <string name="w_small_name">Clawcharm, petit</string>
     <string name="w_state">Tranquille</string>
     <string name="w_line">Rien en attente</string>
     <string name="w_write">Écrire</string>

@@ -1,8 +1,8 @@
-# OpenCharm
+# Clawcharm
 
 An Android pet that floats over your apps and connects to **your own [OpenClaw](https://openclaw.ai) agent**: chat, voice messages and live calls.
 
-![OpenCharm](docs/screenshots/opencharm.png)
+![Clawcharm](docs/screenshots/clawcharm.png)
 
 ## What it does
 

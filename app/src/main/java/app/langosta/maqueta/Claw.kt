@@ -511,7 +511,7 @@ object Claw {
         val title = a.optString("title").trim(); val body = a.optString("body").trim()
         val bad = when {
             p.optString("command") != "system.notify" -> "INVALID_REQUEST" to "This phone only accepts notices and calls."
-            !Notif.allowed(app) -> "NOTIFICATIONS_DISABLED" to "NOTIFICATIONS_DISABLED: the user has not allowed notifications for the OpenCharm app."
+            !Notif.allowed(app) -> "NOTIFICATIONS_DISABLED" to "NOTIFICATIONS_DISABLED: the user has not allowed notifications for the Clawcharm app."
             else -> null
         }
         val rings = Regex("^(?!.*(perdida|missed|manqué|verpasst|persa))(videollamada|llamad|llamar|llama\\b|call\\b|incoming call|appel|anruf|chiamata|chamada)", RegexOption.IGNORE_CASE).containsMatchIn(title)
