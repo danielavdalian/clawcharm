@@ -1,0 +1,18 @@
+<section id="viaje" lang="es" class="light">
+<h2>Cómo viaja un mensaje</h2>
+<div class="zone" style="left:128px;top:272px;width:440px;height:500px"><p class="zname">Tu Android</p></div>
+<div class="zone" style="left:840px;top:272px;width:952px;height:500px"><p class="zname">El equipo donde corre OpenClaw</p></div>
+<div class="node" style="left:168px;top:372px;width:360px"><h3>Mascota</h3><p>Chat y animaciones</p></div>
+<div class="node soft" style="left:168px;top:580px;width:360px"><h3>Tailscale</h3><p>Red privada</p></div>
+<div class="node soft" style="left:880px;top:580px;width:360px"><h3>Tailscale Serve</h3><p>Entrada solo privada</p></div>
+<div class="node hot" style="left:880px;top:372px;width:360px"><h3>Gateway</h3><p>Solo escucha en local</p></div>
+<div class="node" style="left:1392px;top:372px;width:360px"><h3>Tu agente</h3><p>Usa tus herramientas</p></div>
+<x-connector class="wire" x1="348" y1="516" x2="348" y2="576" head="both"></x-connector>
+<x-connector class="wire" x1="532" y1="652" x2="876" y2="652" head="both"></x-connector>
+<x-connector class="wire" x1="1060" y1="576" x2="1060" y2="516" head="both"></x-connector>
+<x-connector class="wire" x1="1244" y1="444" x2="1388" y2="444" head="both"></x-connector>
+<p class="wl" style="left:584px;top:588px;width:240px">Cifrado</p>
+<p class="body" style="position:absolute;left:128px;top:812px;width:1640px">El Gateway es la puerta de entrada de OpenClaw. No queda visible en internet: solo pueden llegar los dispositivos de tu red de Tailscale. Tu equipo tiene que estar encendido.</p>
+<p class="src">Fuente: docs.openclaw.ai, páginas «remote» y «tailscale»</p>
+<aside>El agente sigue usando el proveedor de modelo que ya tengas configurado en OpenClaw. Eso no cambia con la mascota.</aside>
+</section>

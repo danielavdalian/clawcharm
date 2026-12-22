@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Langosta</string>
+    <string name="w_big">Su estado y botones para escribir, llamar o pedir el resumen</string>
+    <string name="w_small">Solo su cara y su estado</string>
+    <color name="ink">#10303A</color><color name="mid">#3D5A62</color><color name="pale">#EAF3F2</color>
+    <color name="mist">#CFE3E1</color><color name="coral">#E2472F</color><color name="deep">#A62C1B</color>
+    <color name="white">#F9FCFB</color><color name="hang">#C93A22</color><color name="blush">#FAD9D1</color>
+    <style name="Base" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pale</item>
+        <item name="android:colorAccent">@color/deep</item>
+        <item name="android:statusBarColor">@color/pale</item>
+        <item name="android:navigationBarColor">@color/pale</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="Floating" parent="Base">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/white</item>
+    </style>
+    <style name="Call" parent="Base">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

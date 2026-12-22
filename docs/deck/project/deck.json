@@ -1,0 +1,71 @@
+{
+ "v": 5,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-22T09:52:36Z"
+ },
+ "lists": "css",
+ "format": {
+  "v": 1,
+  "shared": [
+   "project/deck.css"
+  ]
+ },
+ "title": "Mascota flotante para OpenClaw: infraestructura, seguridad y diseño",
+ "order": [
+  "portada",
+  "resumen",
+  "uso",
+  "viaje",
+  "conexion",
+  "voz",
+  "requisitos",
+  "limite",
+  "riesgos",
+  "permisos",
+  "personajes",
+  "estados",
+  "widget",
+  "llamada",
+  "fases",
+  "decisiones"
+ ],
+ "cover": "portada",
+ "sections": {
+  "s1": {
+   "description": "Qué es y cómo se usaría",
+   "start": "portada"
+  },
+  "s2": {
+   "description": "Infraestructura: cómo llega un mensaje a OpenClaw",
+   "start": "viaje"
+  },
+  "s3": {
+   "description": "Seguridad: riesgos, frenos y permisos",
+   "start": "limite"
+  },
+  "s4": {
+   "description": "Diseño: personaje, estados, widget y llamada",
+   "start": "personajes"
+  },
+  "s5": {
+   "description": "Fases y decisiones pendientes",
+   "start": "fases"
+  }
+ },
+ "faces": {
+  "jersey-10": {
+   "family": "Jersey 10",
+   "href": "https://fonts.googleapis.com/css2?family=Jersey+10&display=swap"
+  },
+  "dm-sans": {
+   "family": "DM Sans",
+   "href": "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&display=swap"
+  },
+  "jetbrains-mono": {
+   "family": "JetBrains Mono",
+   "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400..700&display=swap"
+  }
+ },
+ "designSystems": []
+}

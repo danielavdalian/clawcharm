@@ -1,0 +1,51 @@
+# OpenCharm
+
+An Android pet that floats over your apps and connects to **your own [OpenClaw](https://openclaw.ai) agent**: chat, voice messages and live calls.
+
+![OpenCharm](docs/screenshots/opencharm.png)
+
+## What it does
+
+- **Floating pet.** Tap to chat, hold to send a voice message, drag to move. Its six states show what your agent is doing.
+- **Live calls** with your agent that you can interrupt, on earpiece, speaker or headphones. Your agent can call you too.
+- **You choose each step of a call**: who listens, who answers quickly, who does the task and which voice speaks, from what your OpenClaw offers.
+- **Set it up in your own words.** Say what to change and review it before it applies.
+- **Your own pet.** Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
+- **Two home screen widgets**, fingerprint/face/PIN lock, Material 3, dark mode and six languages (English, Spanish, French, German, Italian, Portuguese).
+
+## Requirements
+
+- Android 10 or later.
+- An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
+- Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
+
+## Build
+
+You need JDK 17 or later and the Android SDK (platform 35, build-tools 35.0.0).
+
+```
+./gradlew :app:assembleRelease
+```
+
+The APK is written to `app/build/outputs/apk/release/`.
+
+- Release builds are signed with the **debug key of the computer that builds them**. An APK signed with another key cannot update an installed copy. Set up your own key before distributing it, and never commit it.
+- `-Psecure=false` is for testing only: it allows screenshots of protected screens. Do not install it on your everyday phone.
+
+## Connect
+
+1. Open the app and enter your Gateway's address and its key or password. The key is used once and is not stored.
+2. On the OpenClaw computer, run the `openclaw devices approve …` command the app shows.
+
+This gives the phone **owner access** to your agent, so approve only your own devices.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `app/` | The app (Kotlin, no Compose). Screen texts are in `app/src/main/assets/textos.tsv`. |
+| `docs/screenshots/` | Screenshots |
+| `docs/first-prototype/` | First mock-up, with simulated replies |
+| `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
+
+The package is still called `app.langosta.maqueta`, the project's first name. Changing it would make the app a different one for phones that already have it.

@@ -1,0 +1,75 @@
+<resources>
+    <string name="app_name">OpenCharm</string>
+    <color name="surface">#F4FAFA</color>
+    <color name="lowest">#FFFFFF</color>
+    <color name="container">#EAF3F3</color>
+    <color name="high">#E1ECEC</color>
+    <color name="highest">#D6E4E4</color>
+    <color name="on">#10262C</color>
+    <color name="onv">#3F5157</color>
+    <color name="outline">#6E8086</color>
+    <color name="line">#BECBCD</color>
+    <color name="primary">#A73522</color>
+    <color name="onprimary">#FFFFFF</color>
+    <color name="pc">#FFDAD3</color>
+    <color name="onpc">#5B1307</color>
+    <color name="secondary">#2C5F6B</color>
+    <color name="onsecondary">#FFFFFF</color>
+    <color name="sc">#CDE7EC</color>
+    <color name="onsc">#08313A</color>
+    <!-- Iguales de día y de noche -->
+    <color name="icon">#CFE3E1</color><color name="coral">#E2472F</color><color name="hang">#C93A22</color><color name="onhang">#FFFFFF</color><color name="night">#0E1A1E</color>
+    <bool name="light">true</bool>
+    <style name="Base" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item><item name="colorOnPrimary">@color/onprimary</item>
+        <item name="colorPrimaryContainer">@color/pc</item><item name="colorOnPrimaryContainer">@color/onpc</item>
+        <item name="colorSecondary">@color/secondary</item><item name="colorOnSecondary">@color/onsecondary</item>
+        <item name="colorSecondaryContainer">@color/sc</item><item name="colorOnSecondaryContainer">@color/onsc</item>
+        <item name="colorTertiary">@color/secondary</item><item name="colorOnTertiary">@color/onsecondary</item>
+        <item name="colorTertiaryContainer">@color/sc</item><item name="colorOnTertiaryContainer">@color/onsc</item>
+        <item name="android:colorBackground">@color/surface</item><item name="colorOnBackground">@color/on</item>
+        <item name="colorSurface">@color/surface</item><item name="colorOnSurface">@color/on</item>
+        <item name="colorSurfaceVariant">@color/highest</item><item name="colorOnSurfaceVariant">@color/onv</item>
+        <item name="colorSurfaceContainerLowest">@color/lowest</item><item name="colorSurfaceContainerLow">@color/container</item>
+        <item name="colorSurfaceContainer">@color/container</item><item name="colorSurfaceContainerHigh">@color/high</item>
+        <item name="colorSurfaceContainerHighest">@color/highest</item>
+        <item name="colorOutline">@color/outline</item><item name="colorOutlineVariant">@color/line</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:windowNoTitle">true</item><item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <!-- La barra de pestañas llega hasta abajo del todo. -->
+    <style name="Main" parent="Base"><item name="android:navigationBarColor">@color/container</item></style>
+    <!-- Una ventana a pantalla completa dentro de otra. -->
+    <style name="Whole" parent="Base">
+        <item name="android:windowIsFloating">false</item><item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+    </style>
+    <style name="Floating" parent="Base">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/container</item>
+    </style>
+    <style name="Clear" parent="Base">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <!-- La llamada es oscura siempre, también con el móvil en claro. -->
+    <style name="Call" parent="Base">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:statusBarColor">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

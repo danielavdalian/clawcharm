@@ -1,0 +1,9 @@
+<section id="requisitos" lang="es" class="light">
+<h2>Qué hace falta en cada lado</h2>
+<div class="two">
+<div class="card"><p class="tag">En el equipo de OpenClaw</p><ul class="list"><li>Tailscale instalado y con la sesión iniciada</li><li>El Gateway en local, publicado con Tailscale Serve</li><li>ElevenLabs configurado para hablar y escuchar</li><li>Aprobar una vez las dos llaves del móvil</li><li>Seguir encendido</li></ul></div>
+<div class="card"><p class="tag">En tu Android</p><ul class="list"><li>Tailscale en la misma red privada</li><li>Instalar la app a mano, sin Google Play</li><li>Permitir que se muestre sobre otras apps</li><li>Quitarle el ahorro de batería si el móvil la cierra</li></ul></div>
+</div>
+<div class="code"><p class="body">Para aprobar cada llave, en el equipo de OpenClaw:</p><p class="mono">openclaw devices list</p><p class="mono">openclaw devices approve &lt;id de la solicitud&gt;</p></div>
+<aside>La solicitud de emparejamiento caduca a los 5 minutos según la documentación. No sé todavía si ya usas Tailscale.</aside>
+</section>

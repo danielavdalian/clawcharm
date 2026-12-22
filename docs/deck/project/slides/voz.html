@@ -1,0 +1,11 @@
+<section id="voz" lang="es" class="light">
+<h2>Tu propio agente, también por voz</h2>
+<div class="three">
+<div class="card"><p class="num">1</p><h3>Te escucha</h3><p class="body">ElevenLabs pasa tu voz a texto a través de tu Gateway.</p></div>
+<div class="card"><p class="num">2</p><h3>Piensa tu agente</h3><p class="body">El texto entra por el chat normal, con tu modelo, tu sesión y tus herramientas.</p></div>
+<div class="card"><p class="num">3</p><h3>Te contesta</h3><p class="body">La respuesta suena con tu voz de ElevenLabs, frase a frase para esperar menos.</p></div>
+</div>
+<div class="note"><h3>Por qué no la voz en directo de OpenAI o Gemini</h3><p class="body">Responde más rápido, pero pone otro modelo a hablar por tu agente. La llamada telefónica también queda fuera, porque exige una dirección pública en internet.</p></div>
+<p class="src">Fuente: código de OpenClaw 2026.12.15 y 2026.12.17 (gateway/talk y extensions/elevenlabs)</p>
+<aside>Técnicamente: talk.session.create en modo transcription, chat.send y talk.speak. OpenClaw devuelve cada audio entero, por eso la app pediría la voz por frases. Para interrumpir, la app para el audio y avisa al agente. La voz pasa por ElevenLabs, que cobra por uso según tu plan.</aside>
+</section>

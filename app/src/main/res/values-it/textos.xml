@@ -1,0 +1,11 @@
+<resources>
+    <string name="w_big">Il suo stato e pulsanti per scrivere, chiamare o chiedere il riepilogo</string>
+    <string name="w_small">Solo il volto e lo stato</string>
+    <string name="w_big_name">OpenCharm, grande</string>
+    <string name="w_small_name">OpenCharm, piccolo</string>
+    <string name="w_state">Tranquilla</string>
+    <string name="w_line">Niente in sospeso</string>
+    <string name="w_write">Scrivi</string>
+    <string name="w_call">Chiama</string>
+    <string name="w_summary">Riepilogo</string>
+</resources>

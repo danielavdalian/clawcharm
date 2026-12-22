@@ -1,0 +1,24 @@
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+android {
+    namespace = "app.langosta.maqueta"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
+    defaultConfig {
+        applicationId = "app.langosta.maqueta"
+        minSdk = 29
+        targetSdk = 34
+        versionCode = 23
+        versionName = "3.0"
+        // -Psecure=false solo para poder hacer capturas al probar
+        resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
+        buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())
+    }
+    buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; signingConfig = signingConfigs.getByName("debug")
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }
+    buildFeatures { buildConfig = true }
+    lint { checkReleaseBuilds = false }
+    packaging { resources.excludes += listOf("META-INF/**", "org/bouncycastle/**") }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+}
+dependencies { implementation("org.bouncycastle:bcprov-jdk18on:1.79"); implementation("com.google.android.material:material:1.13.0") }

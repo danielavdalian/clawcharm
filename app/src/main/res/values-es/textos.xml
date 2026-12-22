@@ -1,0 +1,11 @@
+<resources>
+    <string name="w_big">Su estado y botones para escribir, llamar o pedir el resumen</string>
+    <string name="w_small">Solo su cara y su estado</string>
+    <string name="w_big_name">OpenCharm grande</string>
+    <string name="w_small_name">OpenCharm pequeña</string>
+    <string name="w_state">Tranquila</string>
+    <string name="w_line">Sin nada pendiente</string>
+    <string name="w_write">Escribir</string>
+    <string name="w_call">Llamar</string>
+    <string name="w_summary">Resumen</string>
+</resources>

@@ -1,0 +1,75 @@
+package app.langosta.maqueta
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+
+/** En qué momentos puedes querer, o no, que se pida la huella. */
+enum class Sit(val key: String, private val name0: String) {
+    CHAT("chat", "Abrir el chat"), CALL("call", "Llamar"), ANSWER("answer", "Contestar una llamada"),
+    NOTE("note", "Enviar un audio desde la mascota"), SET("set", "Cambiar ajustes y hacer encargos desde la app");
+    val label get() = tr(name0)
+}
+
+/**
+ * Cuándo se pide la huella. La llave de propietario sigue guardada bajo ella; lo que cambia es cuánto tiempo la recuerda la app.
+ * Con un plazo, la llave se queda solo en memoria. Si quitas la huella de alguna situación, se guarda además una copia
+ * que Android no deja leer con el móvil bloqueado. Con el móvil bloqueado se pide siempre.
+ */
+object Lock {
+    val TIMES = listOf(0, 60, 300, 900, 3600, 4 * 3600, -1)
+    fun timeName(s: Int) = when { s == 0 -> tr("Cada vez"); s < 0 -> tr("Una vez, hasta que se apague la pantalla"); s == 60 -> tr("Tras 1 minuto sin usar la app"); s < 3600 -> tr("Tras %s minutos sin usar la app", s / 60); s == 3600 -> tr("Tras 1 hora sin usar la app"); else -> tr("Tras %s horas sin usar la app", s / 3600) }
+
+    private lateinit var app: Context
+    private val h = Handler(Looper.getMainLooper())
+    private var held: Ident? = null
+    private var until = 0L
+    private var passedAt = -60_000L
+    private val now get() = SystemClock.elapsedRealtime()
+    private val busy get() = Claw.chatOpen || Claw.call != null
+    private val fresh get() = held != null && (now < until || busy)
+    private val expire = Runnable { if (!fresh) held = null }
+
+    fun init(c: Context) {
+        app = c
+        c.registerReceiver(object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { if (Prefs.lockAfter(app) < 0 && Claw.call == null) held = null } }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
+
+    /** Decide por lo que de verdad hay disponible, no solo por el ajuste. Sin situación, se pide siempre. */
+    fun asks(c: Context, s: Sit?): Boolean = when {
+        s == null || c.getSystemService(KeyguardManager::class.java).isDeviceLocked -> true
+        fresh -> false
+        s.key in Prefs.lockOff(c) -> Vault.free(c) == null
+        else -> true
+    }
+    /** Acabas de poner la huella. */
+    fun passed() { passedAt = now }
+    /** La llave de propietario, tras pasar por la puerta. */
+    fun ident(): Ident? {
+        if (now - passedAt < Vault.AUTH_SECONDS * 1000L) runCatching { Vault.owner(app) }.getOrNull()?.let { i ->
+            if (Prefs.lockAfter(app) != 0) { held = i; touch() }; return i }
+        return (if (fresh) held else null) ?: Vault.free(app)
+    }
+    /** El plazo cuenta desde la última vez que la usaste. */
+    fun touch() {
+        if (held == null) return
+        val s = Prefs.lockAfter(app); h.removeCallbacks(expire)
+        if (s == 0 || s < 0 && !app.getSystemService(PowerManager::class.java).isInteractive) { held = null; return }
+        until = if (s < 0) Long.MAX_VALUE else now + s * 1000L
+        if (s > 0) h.postDelayed(expire, s * 1000L + 500)
+    }
+    fun forget() { held = null; passedAt = -60_000L }
+    /** Llamar justo después de la huella. */
+    fun set(off: Set<String>, after: Int): String? {
+        val i = runCatching { Vault.owner(app) }.getOrNull() ?: return tr("No puedo abrir la llave de propietario. Vuelve a conectar la app con tu OpenClaw.")
+        if (off.isEmpty()) Vault.dropFree(app) else try { Vault.saveFree(app, i) } catch (e: Exception) { return tr("Tu móvil no ha podido proteger la llave. Comprueba que tenga bloqueo de pantalla.") }
+        Prefs.setLock(app, off, after); held = null
+        return null
+    }
+}

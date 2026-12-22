@@ -1,0 +1,10 @@
+<section id="conexion" lang="es" class="light">
+<h2>Tres formas de conectarla</h2>
+<table class="tb"><tr><th style="width:25%">Opción</th><th style="width:26%">Qué guarda el móvil</th><th style="width:32%">Qué permite</th><th style="width:17%">Trabajo</th></tr>
+<tr><td><b>Clave principal</b><br>por HTTP</td><td>La clave de todo tu OpenClaw</td><td>Control total, incluida la administración</td><td>Poco</td></tr>
+<tr style="background:#F9D9D1"><td><b>Móvil emparejado</b><br>Recomendada</td><td>Dos llaves propias, que puedes retirar</td><td>Todo, como propietario y con huella. El widget, solo lo básico</td><td>Medio</td></tr>
+<tr><td><b>Puente a medida</b><br>otro programa en tu equipo</td><td>Una llave que solo sirve para el puente</td><td>Solo chatear, aunque el agente conserva sus herramientas</td><td>Mucho, y hay que mantenerlo</td></tr></table>
+<p class="body gap">Recomiendo emparejar el móvil. La clave principal solo hace falta la primera vez y no se queda guardada en él.</p>
+<p class="src">Fuente: docs.openclaw.ai, páginas «openai-http-api», «protocol/auth» y «operator-scopes»</p>
+<aside>El trabajo es una estimación relativa mía. La llave de propietario pide operator.admin: OpenClaw marca senderIsOwner como verdadero solo con ese permiso, igual en el chat que en la voz. La llave del widget pide operator.read y operator.write. Comprobado en el código de las versiones 2026.12.15, la tuya, y 2026.12.17.</aside>
+</section>

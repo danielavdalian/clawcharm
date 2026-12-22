@@ -1,0 +1,20 @@
+<resources>
+    <color name="surface">#0E1A1E</color>
+    <color name="lowest">#091316</color>
+    <color name="container">#16252A</color>
+    <color name="high">#1D2E34</color>
+    <color name="highest">#273B42</color>
+    <color name="on">#DDE9EB</color>
+    <color name="onv">#B4C5C9</color>
+    <color name="outline">#879A9F</color>
+    <color name="line">#3C5056</color>
+    <color name="primary">#FFB4A5</color>
+    <color name="onprimary">#5F1507</color>
+    <color name="pc">#7C2415</color>
+    <color name="onpc">#FFDAD3</color>
+    <color name="secondary">#A5CFD8</color>
+    <color name="onsecondary">#08313A</color>
+    <color name="sc">#1E4A55</color>
+    <color name="onsc">#CDE7EC</color>
+    <bool name="light">false</bool>
+</resources>

@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@drawable/w_card" android:padding="12dp" android:gravity="center">
+    <ImageView android:id="@+id/face" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:src="@drawable/pet_idle" android:scaleType="fitCenter" android:contentDescription="Langosta" />
+    <TextView android:id="@+id/state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Tranquila" android:textColor="@color/ink" android:textStyle="bold" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+</LinearLayout>
