@@ -68,7 +68,7 @@ class SettingsRows(private val a: MainActivity) {
     private var asking = false
     fun alerts(home: Boolean) = r.switch(tr("Mi agente puede avisarme y llamarme"), if (home) tr("Puede avisarte o llamarte cuando tenga algo que decirte.") else "", if (home) 0 else R.drawable.i_bell, { linkSettings.alerts() }) { linkSettings.setAlerts(it); OpenClaw.tidy(); PetService.sync(a); a.refresh() }
     /** Encenderlo destapa lo que guarda la huella, así que la pide. Si el chat no la pide, el texto ya se ve y la fila sobra. */
-    fun noticeText() = r.onlyIf({ lockSettings.chatAsks() }, r.switch(tr("Mostrar el mensaje en los avisos"), tr("Se podrá leer sin poner la huella."), R.drawable.i_chat, { lockSettings.noticeText() }) { on ->
+    fun noticeText() = r.onlyIf({ lockSettings.chatAsks() }, r.switch(tr("Mostrar el mensaje en los avisos"), tr("Se podrá leer sin poner la huella y, según tu móvil, también con la pantalla bloqueada."), R.drawable.i_chat, { lockSettings.noticeText() }) { on ->
         if (!on) lockSettings.setNoticeText(false) else Gate.open(a, tr("Mostrar el mensaje en los avisos"), ok = { lockSettings.setNoticeText(true); r.refresh() }, no = {}) })
 
     fun widgetRows(): Array<View> = arrayOf(
