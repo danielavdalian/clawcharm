@@ -7,8 +7,8 @@ android {
         applicationId = "app.clawcharm"
         minSdk = 29
         targetSdk = 34
-        versionCode = 31
-        versionName = "3.8"
+        versionCode = 33
+        versionName = "3.9.1"
         // -Psecure=false solo para poder hacer capturas al probar
         resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
         buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())
@@ -20,5 +20,11 @@ android {
     packaging { resources.excludes += listOf("META-INF/**", "org/bouncycastle/**") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    // Las pruebas van en el ordenador, sin móvil: lo de Android que se cuele devuelve un valor vacío.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
-dependencies { implementation("org.bouncycastle:bcprov-jdk18on:1.79"); implementation("com.google.android.material:material:1.13.0") }
+dependencies {
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("com.google.android.material:material:1.13.0")
+    testImplementation("junit:junit:4.13.2")
+}

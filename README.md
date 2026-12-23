@@ -139,6 +139,34 @@ This gives the phone **owner access** to your agent, so approve only your own de
 | `docs/first-prototype/` | First mock-up, with simulated replies |
 | `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
 
+## Architecture
+
+The code is organised by what the app does, not by technical layer. Under `app/src/main/java/app/clawcharm/`:
+
+| Folder | What it does |
+| --- | --- |
+| `calls/` | Live calls: listening, turn taking, interruptions, the fast model and the voice |
+| `pets/` | Your pets, what each one has of its own, and the floating pet |
+| `agents/` | The agents in your OpenClaw: choosing, creating, renaming, deleting and who they may consult |
+| `chat/` | The conversation and voice messages |
+| `pairing/`, `lock/` | Connecting the phone, and the fingerprint, face or PIN lock |
+| `notices/`, `settings/` | Notifications, incoming calls and widgets; the settings screens |
+| `shared/` | What the rest uses: the Gateway connection, language, storage and design |
+
+The three largest, `calls`, `pets` and `agents`, are hexagonal:
+
+- `domain/` holds the rules. It knows nothing about Android or OpenClaw.
+- `ports/` are the contracts the rules need, such as a microphone, a transcriber or a place to keep agents.
+- `adapters/` fulfil those contracts with Android and OpenClaw, and `ui/` are the screens.
+
+`Wiring.kt` is the only place where the pieces are put together. `ArchitectureTest` fails if a rule starts depending on Android or OpenClaw.
+
+Tests run on your computer, with no phone. They include whole calls with a simulated microphone, agent and clock:
+
+```
+./gradlew :app:testDebugUnitTest
+```
+
 ## License
 
 Copyright (C) 2026 danielavdalian. Released under the [GNU General Public License v3.0](LICENSE): you may use, change and share it, and if you distribute a modified version you must share its source code under the same license. It comes with no warranty.

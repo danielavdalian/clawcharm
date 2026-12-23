@@ -1,0 +1,157 @@
+package app.clawcharm
+
+import android.content.Context
+import app.clawcharm.agents.adapters.OpenClawAgents
+import app.clawcharm.agents.domain.AgentBook
+import app.clawcharm.agents.domain.AgentNotes
+import app.clawcharm.agents.domain.AgentOffice
+import app.clawcharm.agents.domain.Consults
+import app.clawcharm.agents.domain.Models
+import app.clawcharm.calls.Calls
+import app.clawcharm.calls.adapters.StoredOwnVoices
+import app.clawcharm.calls.adapters.android.AndroidCallSound
+import app.clawcharm.calls.adapters.android.AndroidPhoneEars
+import app.clawcharm.calls.adapters.android.CallJournal
+import app.clawcharm.calls.adapters.openclaw.ConversationLine
+import app.clawcharm.calls.adapters.openclaw.OpenClawEars
+import app.clawcharm.calls.adapters.openclaw.OpenClawMouth
+import app.clawcharm.calls.adapters.openclaw.OpenClawRunner
+import app.clawcharm.calls.adapters.openclaw.OpenClawVoices
+import app.clawcharm.calls.domain.CallEngine
+import app.clawcharm.calls.domain.CallSettings
+import app.clawcharm.calls.domain.FastVoice
+import app.clawcharm.calls.domain.Line
+import app.clawcharm.calls.domain.ModelRace
+import app.clawcharm.calls.domain.Voices
+import app.clawcharm.calls.ports.CallHost
+import app.clawcharm.calls.ui.step
+import app.clawcharm.chat.AgentWatcher
+import app.clawcharm.chat.ChatSettings
+import app.clawcharm.chat.Conversation
+import app.clawcharm.chat.FastDictation
+import app.clawcharm.chat.VoiceNotes
+import app.clawcharm.lock.Lock
+import app.clawcharm.lock.LockSettings
+import app.clawcharm.notices.AgentRequests
+import app.clawcharm.notices.Notif
+import app.clawcharm.notices.Widgets
+import app.clawcharm.pairing.Pairing
+import app.clawcharm.pets.adapters.PetService
+import app.clawcharm.pets.adapters.StoredPetShelf
+import app.clawcharm.pets.domain.Mood
+import app.clawcharm.pets.domain.PetLook
+import app.clawcharm.pets.domain.PetRoster
+import app.clawcharm.pets.domain.PetSettings
+import app.clawcharm.shared.AppSettings
+import app.clawcharm.shared.Changes
+import app.clawcharm.shared.language.LanguageLoader
+import app.clawcharm.shared.language.tr
+import app.clawcharm.shared.openclaw.Gw
+import app.clawcharm.shared.openclaw.Link
+import app.clawcharm.shared.openclaw.LinkSettings
+import app.clawcharm.shared.openclaw.OpenClaw
+import app.clawcharm.shared.storage.AndroidStore
+import app.clawcharm.shared.testbench.TestBench
+import app.clawcharm.shared.time.AndroidTimer
+import app.clawcharm.shared.time.Timer
+import org.json.JSONObject
+
+/*
+ * El montaje de la app: el único sitio donde cada contrato recibe la pieza de Android o de OpenClaw que lo cumple.
+ * Las reglas (carpetas «domain») no saben nada de esto; las pantallas usan lo que aquí se crea.
+ */
+private lateinit var app: Context
+private val store by lazy { AndroidStore(app, "p") }
+private val timer: Timer = AndroidTimer
+
+// ---- Ajustes ----
+val appSettings by lazy { AppSettings(store) }
+val linkSettings by lazy { LinkSettings(store) }
+val lockSettings by lazy { LockSettings(store) }
+val callSettings by lazy { CallSettings(store) }
+val chatSettings by lazy { ChatSettings(store) { language.isText(ChatSettings.USUAL, it) } }
+val language by lazy { LanguageLoader(app, appSettings, petSettings) }
+
+// ---- Mascotas ----
+val petRoster by lazy { PetRoster(store, StoredPetShelf(store)) }
+val petLook by lazy { PetLook(store) }
+val petSettings: PetSettings by lazy { PetSettings(store, petRoster, agentNow = { conversation.agentId }, voiceService = { voices.talking?.id.orEmpty() }) }
+
+// ---- Agentes ----
+val agentNotes by lazy { AgentNotes(store) }
+val agentBook by lazy { AgentBook(petSettings, agentNotes) }
+val models = Models()
+val consults by lazy { Consults(agentBook) }
+val agentDesk by lazy { OpenClawAgents(agentBook, models, agentNotes, { conversation.agentInKey }, { calls.on }, lost = { conversation.follow() }, changed = Changes::tell) }
+val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSettings, consults, conversation) }
+
+// ---- Conversación ----
+val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell).also { it.watcher = watcher } }
+val voiceNotes by lazy { VoiceNotes(conversation, voices, timer) }
+
+// ---- Llamadas ----
+private val ownVoices by lazy { StoredOwnVoices(store) }
+val voices by lazy { Voices(petSettings, callSettings, ownVoices) { conversation.agentId } }
+private val agentIds get() = (agentBook.all.map { it.id } + conversation.agentId).distinct().filter { it.isNotEmpty() }
+val voiceDesk by lazy { OpenClawVoices(voices, ownVoices, petSettings, timer, { agentIds }, read = { agentDesk.readAsks(it, agentIds) }, changed = Changes::tell) }
+private val runner by lazy { OpenClawRunner(timer) { agentDesk.load(OpenClaw.owner, it) } }
+val fastVoice: FastVoice by lazy { FastVoice(runner, agentBook, models, petSettings, callSettings, timer, CallJournal) { calls.tell(it) } }
+val modelRace by lazy { ModelRace(runner, fastVoice, agentBook, models, petSettings, callSettings, timer) { OpenClaw.tidy(); Changes.tell() } }
+private val ears by lazy { OpenClawEars(voices) }
+val callEngine: CallEngine by lazy {
+    CallEngine(ears, AndroidPhoneEars(app, timer, CallJournal), AndroidCallSound(app, callSettings), OpenClawMouth(voices), ConversationLine(conversation, voices, voiceDesk), fastVoice,
+        object : CallHost {
+            override fun changed() = Changes.tell()
+            override fun end(why: String) = calls.end(why)
+            override fun toggleMute() = calls.toggleMute()
+        }, callSettings, petSettings, timer, CallJournal)
+}
+val calls: Calls by lazy {
+    Calls(callEngine, fastVoice, timer, recent = { conversation.recent(4).map { Line(if (it.mine) Line.YOU else Line.AGENT, it.text.take(280)) } },
+        before = { Notif.cancelMissed(app); if (BuildConfig.PRUEBA) TestBench.init(app) },
+        link = { OpenClaw.tidy() }, began = { voiceDesk.refresh { conversation.loadSession() } },
+        ended = { why -> Lock.touch(); OpenClaw.tidy(); conversation.follow(); if (why != null) Notif.info(app, tr("La llamada se ha cortado"), why) },
+        changed = Changes::tell)
+}
+private val watcher = object : AgentWatcher {
+    override fun mood(m: Mood) = callEngine.mood(m)
+    override fun heard(run: String, text: String, done: Boolean) = callEngine.heard(run, text, done)
+    override fun failed(why: String, mine: Boolean) = callEngine.failed(why, mine)
+}
+private val requests by lazy { AgentRequests(app, petRoster) { calls.on } }
+
+// ---- Arranque ----
+/** Lo que hace falta antes de enseñar nada. */
+fun wire(c: Context) {
+    app = c; language.load(); CallJournal.init(c)
+    Lock.init(c, lockSettings, busy = { Screens.chat || calls.on }, inCall = { calls.on })
+}
+/** Abre las conexiones con tu OpenClaw y empieza a escuchar lo que cuente. */
+fun connect() {
+    OpenClaw.neededWhile { petLook.shown() || linkSettings.alerts() || Screens.main || conversation.summaries > 0 || conversation.sending }
+    OpenClaw.neededWhile(owner = true) { Screens.chat || calls.on || modelRace.running || conversation.sendingAsOwner }
+    OpenClaw.hurry = { calls.on }
+    Pairing.init(app, linkSettings, lockSettings,
+        paired = { voiceDesk.load(); PetService.sync(app) },
+        forgotten = { calls.end(); conversation.reset(); voices.reset() })
+    Changes.always = { Widgets.refreshIfChanged(app) }
+    OpenClaw.start(app, linkSettings, ::linked, ::event)
+}
+private fun linked(g: Gw) {
+    if (g !== OpenClaw.node && g.on) {
+        conversation.linked(g); voiceDesk.load(g); if (models.fast.isEmpty()) agentDesk.load(g)
+        if (g === OpenClaw.owner) { fastVoice.ready(); voiceDesk.readOwn() }
+    }
+    if (Pairing.active) Pairing.step()
+    if (g === OpenClaw.owner) callEngine.linkChanged()
+    if (g !== OpenClaw.node && g.link == Link.FAILED) conversation.error = g.reason
+    Changes.tell()
+}
+private fun event(name: String, p: JSONObject) {
+    when (name) {
+        "chat", "agent" -> conversation.event(name, p)
+        "talk.event" -> if (!FastDictation.event(p)) ears.event(p, callEngine)
+        "model-run-output" -> fastVoice.alive()
+        "node.invoke.request" -> requests.asked(p)
+    }
+}

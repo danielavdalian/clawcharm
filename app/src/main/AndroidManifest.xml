@@ -36,30 +36,30 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ChatActivity" android:exported="false"
+        <activity android:name=".chat.ChatActivity" android:exported="false"
             android:theme="@style/Floating" android:taskAffinity="app.clawcharm.chat"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 
 
-        <activity android:name=".NoteActivity" android:exported="false"
+        <activity android:name=".chat.NoteActivity" android:exported="false"
             android:theme="@style/Clear" android:taskAffinity="app.clawcharm.note"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 
-        <activity android:name=".CallActivity" android:exported="false"
+        <activity android:name=".calls.ui.CallActivity" android:exported="false"
             android:theme="@style/Call" android:taskAffinity="app.clawcharm.call"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
-        <service android:name=".PetService" android:exported="false"
+        <service android:name=".pets.adapters.PetService" android:exported="false"
             android:foregroundServiceType="specialUse|microphone">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating pet and notices from the user's own agent, turned on and hidden by the user" />
         </service>
 
-        <receiver android:name=".ActionReceiver" android:exported="false">
+        <receiver android:name=".notices.ActionReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
