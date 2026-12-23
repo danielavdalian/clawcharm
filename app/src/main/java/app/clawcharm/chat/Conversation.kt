@@ -2,6 +2,7 @@ package app.clawcharm.chat
 
 import app.clawcharm.agents.domain.AgentBook
 import app.clawcharm.agents.ports.AgentSwitch
+import app.clawcharm.notices.domain.MessageNotice
 import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.pets.domain.To
@@ -31,6 +32,8 @@ class Conversation(
     /** Hay que volver a preguntar qué agentes hay. */
     private val reloadAgents: (then: () -> Unit) -> Unit,
     private val changed: () -> Unit,
+    /** Ha llegado un mensaje de tu agente, de esta conversación o de otra suya. [from]: el nombre completo de la conversación. [mine]: lo pediste desde este móvil. */
+    private val arrived: (from: String, text: String, mine: Boolean) -> Unit = { _, _, _ -> },
 ) : AgentSwitch {
     lateinit var watcher: AgentWatcher
     private val owner get() = OpenClaw.owner
@@ -132,10 +135,13 @@ class Conversation(
 
     /** [name]: «chat», lo que contesta; «agent», lo que hace. */
     fun event(name: String, p: JSONObject) {
-        if (p.optString("sessionKey") != key) return
+        val from = p.optString("sessionKey"); val here = from == key
+        if (!here && !(name == "chat" && MessageNotice.otherChat(from, agentId))) return
         val run = p.optString("runId"); val seq = p.optInt("seq", -1); val k = "$name$run"
         // Propietario y limitada reciben lo mismo: cada paso se aplica una sola vez.
         if (seq >= 0) { if (seq <= (seen[k] ?: -1)) return; seen[k] = seq }
+        // Lo de otras conversaciones no entra en este chat: solo avisa.
+        if (!here) { if (p.optString("state") == "final") History.clean(History.textOf(p.optJSONObject("message"))).takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
         lastEventAt = timer.now
         if (name == "chat") answers(run, p) else works(run, p)
     }
@@ -168,6 +174,7 @@ class Conversation(
                 if (text.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) m.text = text else messages += Msg(false, text, run)
                 finish(run)
                 if (text.isNotEmpty() && !open && !calls()) unread = true
+                if (text.isNotEmpty()) arrived(key, text, run in mineRuns)
                 watcher.heard(run, text, true)
                 // Si la conversación siguió desde otro sitio, así aparece también lo que se escribió allí.
                 if (run !in mineRuns) { timer.cancel(later); timer.after(800, later) }

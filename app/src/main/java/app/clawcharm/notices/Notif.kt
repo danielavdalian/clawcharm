@@ -30,6 +30,7 @@ object Notif {
     private const val RING = 2
     private const val RING_MS = 35_000L
     private const val MISSED = 3
+    private const val MESSAGE = 4
     private var infoId = 100
     var ringReason: String? = null; private set
     var onRingEnd: (() -> Unit)? = null
@@ -46,6 +47,7 @@ object Notif {
             enableVibration(true); lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
         nm(c).createNotificationChannel(NotificationChannel("info", tr("Avisos de %s", petRoster.name()), NotificationManager.IMPORTANCE_HIGH))
+        nm(c).createNotificationChannel(NotificationChannel("msg", tr("Mensajes de %s", petRoster.name()), NotificationManager.IMPORTANCE_HIGH))
     }
 
     fun allowed(c: Context) = nm(c).areNotificationsEnabled()
@@ -56,6 +58,18 @@ object Notif {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(activity(c, ChatActivity.intent(c), 10)).build())
     }
     fun cancelMissed(c: Context) = nm(c).cancel(MISSED)
+    /** Un mensaje de tu agente; el último sustituye al anterior de su conversación, [from]. [place]: dónde está, si no es en este chat. Sin [withText], y en la pantalla de bloqueo, solo dice que hay uno nuevo. */
+    fun message(c: Context, from: String, place: String, text: String, withText: Boolean) {
+        if (!allowed(c)) return
+        val shown = if (withText) text.take(2000) else tr("Nuevo mensaje")
+        fun base() = Notification.Builder(c, "msg").setSmallIcon(R.drawable.ic_stat).setColor(c.getColor(R.color.coral))
+            .setContentTitle(if (place.isEmpty()) petRoster.name() else "${petRoster.name()} · $place").setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true)
+            .setContentIntent(activity(c, ChatActivity.intent(c), 10))
+        val hidden = base().setContentText(tr("Nuevo mensaje")).build()
+        nm(c).notify(from, MESSAGE, base().setContentText(shown).setStyle(Notification.BigTextStyle().bigText(shown))
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden).build())
+    }
+    fun cancelMessage(c: Context, from: String) = nm(c).cancel(from, MESSAGE)
     private fun missed(c: Context) { ringReason?.let { info(c, tr("Llamada perdida"), it.ifBlank { tr("Tu agente quería hablar contigo.") }, MISSED) }
     }
 
