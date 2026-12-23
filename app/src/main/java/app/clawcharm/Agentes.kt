@@ -73,6 +73,23 @@ object Agentes {
         Claw.owner.request("agents.files.set", p) { ok, x -> done(if (ok != null) null else x?.message.orEmpty()) }
     }
 
+    // ---- Cambiar de nombre ----
+    private fun edit(id: String, file: String, f: (String) -> String, done: (String?) -> Unit) = Claw.owner.request("agents.files.get", JSONObject().put("agentId", id).put("name", file)) { r, e ->
+        val o = r?.optJSONObject("file"); val old = o?.optString("content").orEmpty(); val new = f(old)
+        if (r == null) return@request done(e?.message.orEmpty()); if (old.isEmpty() || new == old) return@request done(null)
+        val p = JSONObject().put("agentId", id).put("name", file).put("content", new); o?.optString("hash")?.takeIf { it.isNotEmpty() }?.let { p.put("expectedHash", it) }
+        Claw.owner.request("agents.files.set", p) { ok, x -> done(if (ok != null) null else x?.message.orEmpty()) }
+    }
+    /** En OpenClaw, en sus instrucciones y en la lista de los agentes creados aquí que pueden consultarle. Su identificador no cambia. */
+    fun rename(id: String, old: String, new: String, done: (String?) -> Unit) = Claw.owner.request("agents.update", JSONObject().put("agentId", id).put("name", new), 120_000) { r, e ->
+        if (r == null) return@request done(e?.message.orEmpty())
+        val word = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(old) + "(?![\\p{L}\\p{N}])"); val to = Regex.escapeReplacement(new)
+        val mates = Prefs.made(Claw.context).filter { m -> m != id && Ligera.agents.any { it.id == m } }
+        fun next(i: Int) { val m = mates.getOrNull(i) ?: return done(null); edit(m, "AGENTS.md", { t -> val x = t.indexOf(OPEN); val y = t.indexOf(CLOSE)
+            if (x < 0 || y < x) t else t.substring(0, x) + t.substring(x, y).replace("`$id` ($old)", "`$id` ($new)") + t.substring(y) }) { next(i + 1) } }
+        edit(id, "SOUL.md", { it.replace(word, to) }) { x -> if (x != null) done(x) else next(0) }
+    }
+
     // ---- Crear ----
     /**
      * Lo crea, le escribe sus instrucciones y le da permiso para consultar.
@@ -97,20 +114,21 @@ object Agentes {
 
 /** La pantalla para crear un agente contando cómo quieres que sea. */
 class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: String = "", prompt: String = "") {
-    private var model = ""; private var who = Agentes.ALL; private var busy = false
+    private var model = ""; private var who = Agentes.ALL; private var pet = Prefs.petId(a); private var busy = false
     private val d = Dialog(a, R.style.Whole)
     private val title = a.field(tr("Por ejemplo: Luna"), InputType.TYPE_TEXT_FLAG_CAP_WORDS, R.color.container).apply { setText(name); filters = arrayOf(android.text.InputFilter.LengthFilter(30)) }
     private val text = a.field(tr("Por ejemplo: eres un ayudante sencillo para el día a día. Contestas corto y con buen humor. Si algo es de programación, se lo preguntas a mi agente programador."),
         InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE, R.color.container).apply { setText(prompt); minLines = 6; maxLines = 14; gravity = android.view.Gravity.TOP; filters = arrayOf(android.text.InputFilter.LengthFilter(8000)) }
-    private val brain = a.text("", 14f); private val ask = a.text("", 14f); private val note = a.text("", 14f)
+    private val brain = a.text("", 14f); private val ask = a.text("", 14f); private val face = a.text("", 14f); private val note = a.text("", 14f)
     private val go = a.main(tr("Crear agente"), h = 56) { create() }
-    private fun draw() { brain.text = if (model.isEmpty()) tr("El que tu OpenClaw pone por defecto") else Ligera.nice(model); ask.text = Agentes.name(who); go.isEnabled = !busy }
+    private fun draw() { brain.text = if (model.isEmpty()) tr("El que tu OpenClaw pone por defecto") else Ligera.nice(model); ask.text = Agentes.name(who); face.text = Pets.name(a, pet); go.isEnabled = !busy }
 
     fun show() {
         fun part(label: String, v: View) = a.column(a.text(label, 14f, R.color.on, true).apply { setPadding(a.dp(4), 0, a.dp(4), 0) }, v, gap = 6)
         note.text = tr("Se crea en tu OpenClaw con sus propias instrucciones y su propia memoria, y pasas a hablar con él en esta app. Los demás siguen igual y puedes volver a ellos en Ajustes, en Agente.")
         note.setPadding(a.dp(4), 0, a.dp(4), 0)
-        val rows = a.group(a.item(tr("Modelo"), brain, R.drawable.i_gear) { if (!busy) models() }, a.item(tr("A quién puede consultar"), ask, R.drawable.i_speak) { if (!busy) s.consults(tr("A quién puede consultar"), "", who) { who = it; draw() } })
+        val rows = a.group(a.item(tr("Modelo"), brain, R.drawable.i_gear) { if (!busy) models() }, a.item(tr("A quién puede consultar"), ask, R.drawable.i_speak) { if (!busy) s.consults(tr("A quién puede consultar"), "", who) { who = it; draw() } },
+            a.item(tr("Mascota"), face, R.drawable.i_paw) { if (!busy) { val l = Pets.all(a); a.choose(tr("Mascota"), l.map { Pets.name(a, it) }, l.indexOf(pet)) { pet = l[it]; draw() } } })
         val body = a.column(part(tr("Nombre"), title), part(tr("Cómo es y qué hace"), text), rows, note, gap = 16).apply { setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(16)); isFocusableInTouchMode = true }
         val head = a.row(a.iconButton(R.drawable.i_back, tr("Cancelar")) { if (!busy) d.dismiss() }, a.text(tr("Agente nuevo"), 24f, R.color.on, true).apply { isAccessibilityHeading = true }.weight(), gap = 4).apply { setPadding(a.dp(4), a.dp(10), a.dp(16), a.dp(6)) }
         val foot = a.column(go.apply { layoutParams = LinearLayout.LayoutParams(MATCH, a.dp(56)) }).apply { setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(16)) }
@@ -128,7 +146,7 @@ class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: Str
             Agentes.create(n, p, model, who, { t -> go.text = t }) { id, e, blocked -> end(); busy = false; d.setCancelable(true); go.text = tr("Crear agente"); if (a.isDestroyed) return@create; draw()
                 if (id == null) return@create a.toast(tr("Tu OpenClaw no lo ha creado: %s", e))
                 // Empieza sin instrucciones de llamada, aunque antes hubiera otro con el mismo identificador.
-                Prefs.setHow(a, id, ""); Prefs.setLightHow(a, id, "")
+                Prefs.setHow(a, id, ""); Prefs.setLightHow(a, id, ""); Prefs.addMade(a, id); Prefs.setPetFor(a, id, pet)
                 d.dismiss(); if (Claw.call == null) Claw.pickAgent(id); s.redraw()
                 a.dialog(tr("%s ya está en tu OpenClaw", n)).setMessage(when { e != null -> tr("Está creado, pero no he podido terminar de configurarlo: %s", e); blocked -> tr("Ya hablas con él. Para que consulte a otros agentes, antes hay que permitirlo en los ajustes generales de tu OpenClaw (tools.agentToAgent).")
                     who == Agentes.NOBODY -> tr("Ya hablas con él en la app."); else -> tr("Ya hablas con él en la app. En el chat o en una llamada puedes decirle que consulte a otro agente por su nombre.") }).setPositiveButton(tr("Entendido"), null).show() } }

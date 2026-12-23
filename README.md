@@ -21,7 +21,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 - **Call instructions for each agent**, and separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
 - **Create a new agent** in your OpenClaw by describing it, and choose which other agents it may consult. In a chat or a call you can say "ask X".
 - **Set it up in your own words.** Say what to change and review it before it applies.
-- **Your own pet.** Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
+- **Your own pets.** Keep several, each with its own name, and every agent remembers its pet. Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
 - **Two home screen widgets**, fingerprint/face/PIN lock, Material 3, dark mode and six languages (English, Spanish, French, German, Italian, Portuguese).
 
 ## Requirements

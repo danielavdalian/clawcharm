@@ -56,7 +56,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        set = Ajustes(this); pet = Mascota(this)
+        set = Ajustes(this); pet = Mascota(this, set)
         host = field("192.168.1.20", InputType.TYPE_TEXT_VARIATION_URI); host.setText(Prefs.host(this))
         token = field(tr("Pégala aquí"), InputType.TYPE_TEXT_VARIATION_PASSWORD)
         voice = text("", 14f); speed = text("", 14f)

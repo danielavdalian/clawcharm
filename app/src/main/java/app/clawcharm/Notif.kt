@@ -69,7 +69,7 @@ object Notif {
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setTimeoutAfter(RING_MS)
             .setContentIntent(full).setFullScreenIntent(full, true).setDeleteIntent(action(c, "ringend"))
         if (Build.VERSION.SDK_INT >= 31) {
-            val who = Person.Builder().setName(Prefs.petName(c)).setIcon(if (Prefs.skin(c).isEmpty()) Icon.createWithResource(c, R.mipmap.ic_launcher) else Icon.createWithBitmap(Art.mini(c, Mood.IDLE))).setImportant(true).build()
+            val who = Person.Builder().setName(Prefs.petName(c)).setIcon(if (Prefs.petId(c).isEmpty() && Prefs.skin(c).isEmpty()) Icon.createWithResource(c, R.mipmap.ic_launcher) else Icon.createWithBitmap(Art.mini(c, Mood.IDLE))).setImportant(true).build()
             b.setStyle(Notification.CallStyle.forIncomingCall(who, no, answer))
         } else {
             val icon = Icon.createWithResource(c, R.drawable.ic_stat)

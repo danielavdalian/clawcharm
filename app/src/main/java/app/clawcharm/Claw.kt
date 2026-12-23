@@ -56,6 +56,7 @@ class Call(val reason: String?, val startedAt: Long = SystemClock.elapsedRealtim
  */
 object Claw {
     private lateinit var app: Context
+    val context get() = app
     private val h = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
     private val CAPS = listOf("model-run-output", "tool-events", "no-question-input")
@@ -89,9 +90,9 @@ object Claw {
     /** Cambia de agente: su conversación, su nombre y su modelo son otros. */
     fun pickAgent(id: String) {
         if (call != null) return
-        Prefs.setAgent(app, id); if (baseKey.isEmpty()) return
+        val was = agentId; Prefs.setAgent(app, id); if (baseKey.isEmpty()) return
         val k = keyFor(app); if (k == sessionKey) return
-        sessionKey = k; messages.clear(); pending.clear(); activeRun = null; agentModel = ""; unread = false; chatMood = Mood.IDLE; lastError = ""
+        sessionKey = k; Pets.follow(app, was, agentId); messages.clear(); pending.clear(); activeRun = null; agentModel = ""; unread = false; chatMood = Mood.IDLE; lastError = ""
         val g = if (owner.on) owner else limited
         session = null; loadSession(g); loadHistory(); Ligera.load(app, g, sessionKey); changed()
     }
@@ -701,8 +702,22 @@ object Prefs {
     /** La mascota: tamaño en tanto por ciento, nombre y aspecto. */
     fun petSize(c: Context) = p(c).getInt("petsize", 100)
     fun setPetSize(c: Context, v: Int) = p(c).edit().putInt("petsize", v.coerceIn(PET_MIN, PET_MAX)).apply()
-    fun petName(c: Context) = p(c).getString("petname", "").orEmpty().ifEmpty { "Langosta" }
-    fun setPetName(c: Context, v: String) = p(c).edit().putString("petname", v.trim().take(24).takeIf { it != "Langosta" }.orEmpty()).apply()
+    /** El nombre de la que tienes puesta. */
+    fun petName(c: Context) = Pets.name(c, petId(c))
+    fun setPetName(c: Context, v: String) = Pets.rename(c, petId(c), v)
+    fun lobster(c: Context) = p(c).getString("petname", "").orEmpty()
+    fun setLobster(c: Context, v: String) = p(c).edit().putString("petname", v).apply()
+    /** La que tienes puesta: vacío, la langosta. Las tuyas van en una lista, cada una con su nombre. */
+    fun petId(c: Context) = p(c).getString("petid", "").orEmpty()
+    fun setPetId(c: Context, v: String) = p(c).edit().putString("petid", v).apply()
+    fun pets(c: Context) = p(c).getString("pets", "").orEmpty()
+    fun setPets(c: Context, v: String) = p(c).edit().putString("pets", v).commit()
+    /** La mascota de cada agente, y los agentes que se han creado desde esta app. */
+    fun petFor(c: Context, agent: String): String? = p(c).getString("petfor_$agent", null)
+    fun setPetFor(c: Context, agent: String, v: String) = p(c).edit().putString("petfor_$agent", v).apply()
+    fun made(c: Context): Set<String> = p(c).getStringSet("made", null).orEmpty().toSet()
+    fun addMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) + id).apply()
+    /** El color de la langosta. */
     fun skin(c: Context) = p(c).getString("skin", "").orEmpty()
     fun setSkin(c: Context, v: String) = p(c).edit().putString("skin", v).apply()
     const val PET_MIN = 40; const val PET_MAX = 160
@@ -726,5 +741,5 @@ class App : Application() {
     /** Al cambiar el idioma, en la app o en el móvil, cambia también lo que enseña el sistema. */
     fun language() { L.load(this); Notif.channels(this); Widgets.refresh(this) }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); val was = L.ui to L.talk; L.load(this); if (was != L.ui to L.talk) language() }
-    override fun onCreate() { super.onCreate(); L.load(this); Lock.init(this); Notif.channels(this); Claw.init(this); Widgets.refresh(this) }
+    override fun onCreate() { super.onCreate(); L.load(this); Lock.init(this); Pets.migrate(this); Notif.channels(this); Claw.init(this); Widgets.refresh(this) }
 }
