@@ -45,9 +45,9 @@ Talk to your agent as on a phone call, and interrupt it whenever you like.
   <img src="docs/screenshots/call-steps.png" width="62%" alt="The four steps of a call with the model each one uses">
 </p>
 
-The Call screen shows who listens, who answers, who does the task and which voice speaks. Tap a step to change it. The options come from what your OpenClaw has configured.
+The Call screen shows who listens, who answers, who does the task and which voice speaks. Tap a step to change it. The options come from what your OpenClaw has configured. If you have several pets, the app asks whether the change is only for the one you are using or for all of them.
 
-Each agent has its own **call instructions**, and there are separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
+You can write **call instructions** for your agent, and separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
 
 ### Your own pets
 
@@ -57,7 +57,9 @@ Each agent has its own **call instructions**, and there are separate ones for th
 
 Start with the lobster, in the colour you like, or add your own pets.
 
-- Keep several, each with its own name. Every agent remembers its pet.
+- Keep several, each with its own name.
+- Each pet can have its own agent, voice, call model, instructions and call language. Tap a pet and all of it changes with it.
+- Whatever you do not change comes from the general settings, in **Settings → General, for your pets**.
 - One picture for every state is enough. For one per state, upload a 1536 × 1024 PNG with a transparent background: 3 columns and 2 rows of 512 × 512.
 - Change all the pictures, change a single one or delete the pet.
 

@@ -109,17 +109,18 @@ class MainActivity : Activity() {
             group(set.alerts(true)), gap = 16)
         return pane("", hero, link, perms, tools)
     }
-    private fun calls() = pane(tr("Así va una llamada"), text(tr("Los pasos y el modelo que usa cada uno. Toca uno para cambiarlo."), 15f).apply { setPadding(dp(4), 0, dp(4), 0) },
+    private fun calls() = pane(tr("Así va una llamada"), set.whose().apply { setPadding(dp(4), 0, dp(4), 0) },
         set.waits(), set.steps(), column(voice, speed, set.times(), set.outside(), gap = 6).apply { setPadding(dp(4), 0, dp(4), 0) }, group(*set.manner()))
     private fun prefs() = pane(tr("Ajustes"),
         section(tr("Conexión"), *set.connection(::editHost, ::forget)),
+        column(section(tr("General para tus mascotas"), *set.everyPet()), text(tr("Cada mascota puede tener lo suyo: cámbialo en la pestaña Mascota. Lo que no cambies ahí sale de aquí."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
         column(section(tr("Huella, cara o PIN"), *set.lockRows()), text(tr("Protege el acceso a tu agente. Con el móvil bloqueado se pide siempre. El botón Resumen del widget no la pide."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
         section(tr("Cuando te llama tu agente"), set.alerts(false), item(tr("Explicarle a mi agente cómo llamarme"), icon = R.drawable.i_chat) { teach() },
             item(tr("Probar cómo suena su llamada"), icon = R.drawable.i_call) {
                 h.postDelayed({ if (Claw.call == null) Notif.ring(applicationContext, tr("Es solo una prueba. ¿Me oyes bien?")) }, 8000)
                 toast(tr("Sonará en 8 segundos. Puedes salir o bloquear el móvil.")) }),
         section("Widget", item(tr("Añadir grande"), icon = R.drawable.i_grid, end = icon(R.drawable.i_add)) { pin(BigWidget::class.java) }, item(tr("Añadir pequeño"), icon = R.drawable.i_grid, end = icon(R.drawable.i_add)) { pin(SmallWidget::class.java) }, *set.widgetRows()),
-        section(tr("General"), set.language()))
+        section(tr("Idioma"), set.language()))
 
     override fun onResume() {
         super.onResume(); front = true; shown = ""; Claw.screenOpen = true; Claw.poke(); Claw.refresh(); refresh(); Claw.listen(onClaw); PetService.sync(this)
@@ -214,8 +215,8 @@ class MainActivity : Activity() {
     @Deprecated("Basta para el dictado")
     override fun onActivityResult(q: Int, r: Int, d: Intent?) { @Suppress("DEPRECATION") super.onActivityResult(q, r, d); if (q == 8) pet.picked(r, d)
         if (q == 7) d?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { wish.setText("${wish.text} $it".trim()); wish.setSelection(wish.text.length) } }
-    fun race() = Gate.open(this, tr("Buscar el modelo más rápido"), Sit.SET, ok = {
-        val e = Claw.unlock(); if (e != null) toast(e) else Ligera.race(applicationContext) { render() } }, no = {})
+    fun race(to: To) = Gate.open(this, tr("Buscar el modelo más rápido"), Sit.SET, ok = {
+        val e = Claw.unlock(); if (e != null) toast(e) else Ligera.race(applicationContext, to) { render() } }, no = {})
     private fun teach() = Gate.open(this, tr("Enseñarle a llamarte"), Sit.SET, ok = {
         val e = Claw.unlock(); if (e != null) toast(e) else { Claw.teach(); startActivity(ChatActivity.intent(this, true)) } }, no = {})
 

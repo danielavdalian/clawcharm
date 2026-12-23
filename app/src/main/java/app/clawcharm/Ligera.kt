@@ -73,6 +73,8 @@ object Ligera {
     /** Tu agente y el modelo con el que trabaja, que no es el de la charla. */
     private val doer get() = Claw.agentModel.let { if (it.isEmpty()) agent else tr("%s con %s", agent, nice(it)) }
 
+    /** Pasa a ser este, con lo que ya se sabe de él, mientras se pregunta lo demás. */
+    fun be(id: String) { val me = agents.firstOrNull { it.id == id } ?: return; agentId = id; agentName = me.name; own = me.model; home = own.substringBefore('/') }
     /** Mira qué modelos ligeros hay y cómo se llama tu agente. */
     fun load(c: Context, g: Gw, main: String, then: () -> Unit = {}) {
         app = c.applicationContext
@@ -83,9 +85,9 @@ object Ligera {
             agents = (0 until l.length()).mapNotNull { l.optJSONObject(it) }.filter { it.optString("kind") != "system" && it.optString("id").isNotEmpty() }.map { a -> val id = a.optString("id")
                 val n = a.optJSONObject("identity")?.optString("name").orEmpty().ifEmpty { a.optString("name") }.ifEmpty { id }
                 Agent(id, if (n == "main") "" else n.take(30).replaceFirstChar(Char::uppercase), a.optJSONObject("model")?.optString("primary") ?: a.optString("model")) }.sortedBy { if (it.id == main0) 0 else 1 }
-            if (agents.isNotEmpty()) Prefs.splitStyle(app, agents.map { it.id })
+            if (agents.isNotEmpty()) Prefs.toPets(app, agents.map { it.id }, main0.ifEmpty { agents[0].id })
             // El que elegiste ya no existe: se vuelve al principal.
-            if (agents.isNotEmpty() && Prefs.agent(app).let { w -> w.isNotEmpty() && agents.none { it.id == w } }) { Claw.pickAgent(""); return@request }
+            if (agents.isNotEmpty() && Prefs.agent(app).let { w -> w.isNotEmpty() && agents.none { it.id == w } }) { Prefs.unlink(app, Prefs.agent(app)); if (Claw.call == null) { Claw.follow(); return@request } }
             val me = agents.firstOrNull { it.id == agentId }
             agentName = me?.name ?: agentId.takeIf { it != "main" }.orEmpty().replaceFirstChar(Char::uppercase); own = me?.model.orEmpty()
             home = own.substringBefore('/')
@@ -202,7 +204,7 @@ object Ligera {
     private val ERRAND get() = L.pack.errand
     private fun passes(s: String) = "[[" in s || "PASAR" in s || Regex("^\\W*PASS\\b").containsMatchIn(s)
     /** [bare]: sin tus instrucciones, para medir solo lo que sabe hacer el modelo. */
-    private fun prompt(talk: Collection<Line>, bare: Boolean = false): String { val how = if (bare) "" else Prefs.lightHow(app, agentId).trim(); return if (L.talk == "es") spanish(talk, how) else english(talk, how) }
+    private fun prompt(talk: Collection<Line>, bare: Boolean = false): String { val how = if (bare) "" else Prefs.lightHow(app).trim(); return if (L.talk == "es") spanish(talk, how) else english(talk, how) }
     /** Para los demás idiomas: las instrucciones en inglés y la respuesta en el que se habla. */
     private fun english(talk: Collection<Line>, how: String) = buildString {
         val lang = L.pack.english; val who = agentName.ifEmpty { "the agent" }; val p = PASS
@@ -275,13 +277,13 @@ object Ligera {
     var racing = false; private set
     var race = ""; private set
     /** A cada modelo ligero, un encargo y un saludo: se queda con el que antes contesta de los que saben pasar el encargo y charlar. */
-    fun race(c: Context, done: () -> Unit) {
+    fun race(c: Context, to: To = To.HERE, done: () -> Unit) {
         if (racing) return; racing = true; race = tr("Conectando con tu OpenClaw."); Claw.changed()
         shut.clear(); val res = ArrayList<Pair<String, Long>>(); val out = ArrayList<String>()
         fun end(why: String) { racing = false; race = why; Claw.tidy(); Claw.changed(); done() }
         fun next(i: Int) {
             if (i == models.size) { val best = res.minByOrNull { it.second }
-                if (best != null) { Prefs.setLight(c, best.first); Prefs.setLightOk(c, best.first) }
+                if (best != null) { Prefs.setLight(c, best.first, to); Prefs.setLightOk(c, best.first) }
                 return end(if (best == null) tr("Ninguno sirve; te contesta %s. %s", agent, out.joinToString(" ")).trim() else out.joinToString(" ") + tr(" Me quedo con %s.", nice(best.first))) }
             val m = models[i]; if (m.substringBefore('/') in shut) { out += tr("%s: sin acceso.", nice(m)); return next(i + 1) }
             race = tr("Probando %s, %s de %s.", nice(m), i + 1, models.size); Claw.changed()

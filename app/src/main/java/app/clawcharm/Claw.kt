@@ -87,12 +87,13 @@ object Claw {
     /** Hay instalaciones con una sola conversación para todo: ahí no se puede elegir agente. */
     val canPick get() = AGENT.matches(baseKey)
     private fun keyFor(c: Context): String { val m = AGENT.find(baseKey) ?: return baseKey; val a = Prefs.agent(c); return if (a.isEmpty()) baseKey else "agent:$a:${m.groupValues[2]}" }
-    /** Cambia de agente: su conversación, su nombre y su modelo son otros. */
-    fun pickAgent(id: String) {
-        if (call != null) return
-        val was = agentId; Prefs.setAgent(app, id); if (baseKey.isEmpty()) return
-        val k = keyFor(app); if (k == sessionKey) return
-        sessionKey = k; Pets.follow(app, was, agentId); messages.clear(); pending.clear(); activeRun = null; agentModel = ""; unread = false; chatMood = Mood.IDLE; lastError = ""
+    /** Cambia de agente: para la mascota que llevas o para la general. */
+    fun pickAgent(id: String, to: To = To.HERE) { if (call != null) return; Prefs.setAgent(app, id, to); follow() }
+    /** Se pone con el agente que toca ahora: su conversación, su nombre y su modelo son otros. En una llamada espera a que acabe. */
+    fun follow() {
+        if (call != null || baseKey.isEmpty()) return
+        val k = keyFor(app); if (k == sessionKey) return changed()
+        sessionKey = k; Ligera.be(agentId); messages.clear(); pending.clear(); activeRun = null; agentModel = ""; unread = false; chatMood = Mood.IDLE; lastError = ""
         val g = if (owner.on) owner else limited
         session = null; loadSession(g); loadHistory(); Ligera.load(app, g, sessionKey); changed()
     }
@@ -126,7 +127,7 @@ object Claw {
     }
 
     fun init(c: Context) {
-        app = c; Ligera.init(c); own = Prefs.own(c)
+        app = c; Ligera.init(c)
         owner = Gw(c, "owner", "operator", listOf("operator.admin", "operator.read", "operator.write"), CAPS, onState = ::linked, onEvent = ::event)
         limited = Gw(c, "limited", "operator", listOf("operator.read", "operator.write"), CAPS, onState = ::linked, onEvent = ::event)
         node = Gw(c, "node", "node", emptyList(), listOf("device"), listOf("system.notify"), onState = ::linked, onEvent = ::event)
@@ -207,12 +208,12 @@ object Claw {
      */
     /** [from]: «agent», puesta en el agente; «all», la general; «other», la general cuando las llamadas tienen ya otra. */
     class Own(val agent: String, val service: String, val id: String, val shape: JSONObject, val from: String)
-    var own: Own? = null; private set
-    val knowsOwn get() = Prefs.ownFor(app) == agentId
+    val own: Own? get() = Prefs.voiceOf(app, agentId)
+    val knowsOwn get() = Prefs.knowsVoice(app, agentId)
     /** A quién puede consultar tu agente, según la última vez que se miró; vacío si no se sabe. */
     val asks get() = Prefs.asks(app, agentId)
     fun knowAsks(id: String, who: String) = Prefs.setAsks(app, id, who)
-    val agentId get() = Prefs.agent(app).ifEmpty { sessionKey.split(':').getOrNull(1).orEmpty() }.ifEmpty { Ligera.agentId }
+    val agentId get() = Prefs.agent(app).ifEmpty { baseKey.ifEmpty { sessionKey }.split(':').getOrNull(1).orEmpty() }.ifEmpty { Ligera.agentId }
     /** Por dónde se pide la voz. Si el servicio general y el de las llamadas ya son el mismo, manda el de las llamadas, que lleva la voz puesta. */
     val via get() = Prefs.voiceVia(app).let { if (it == "talk" && foreign) "" else if (it == "tts" && speechNow.isNotEmpty() && speechNow == ttsProvider) "" else it }
     /** El identificador de voz que elegiste solo sirve para el servicio en el que lo elegiste. */
@@ -226,7 +227,7 @@ object Claw {
     /** Solo la conexión de propietario puede verlo. */
     fun readVoice(then: () -> Unit = {}) = owner.request("config.get") { r, _ ->
         val cfg = r?.let { it.optJSONObject("config") ?: it.optJSONObject("resolved") }
-        if (cfg != null) { own = findVoice(cfg, agentId); Prefs.setOwn(app, own, agentId); Prefs.setAsks(app, agentId, Agentes.read(cfg, agentId)); cfgHash = r.optString("hash"); changed() }; then() }
+        if (cfg != null) { (Ligera.agents.map { it.id } + agentId).distinct().filter { it.isNotEmpty() }.forEach { Prefs.setVoiceOf(app, findVoice(cfg, it), it); Prefs.setAsks(app, it, Agentes.read(cfg, it)) }; cfgHash = r.optString("hash"); changed() }; then() }
     private var cfgHash = ""
     private val KEYS = listOf("speakerVoiceId", "speakerVoice", "voiceId", "voice", "voiceName")
     private fun findVoice(cfg: JSONObject, agent: String): Own? {
@@ -253,13 +254,13 @@ object Claw {
     val ownOther get() = own?.takeIf { it.from == "other" && it.agent == agentId && it.service == speechNow }
     /** Pone la voz de tu agente en las llamadas de tu OpenClaw. Solo se llama si lo has aceptado. */
     /** [pick]: la has elegido tú para esta app y manda sobre la general y la de tu agente. */
-    fun useOwn(o: Own, pick: Boolean = false, done: (String?) -> Unit) = readVoice {
+    fun useOwn(o: Own, pick: Boolean = false, to: To = To.HERE, done: (String?) -> Unit) = readVoice {
         val raw = JSONObject().put("talk", JSONObject().put("provider", o.service).put("providers", JSONObject().put(o.service, JSONObject().put("voiceId", o.id))))
         owner.request("config.patch", JSONObject().put("raw", raw.toString()).put("baseHash", cfgHash), 60_000) { r, e ->
             if (r != null) {
                 // OpenClaw tarda medio minuto en contar el cambio en su catálogo.
                 fixed = o.service; fixedUntil = SystemClock.elapsedRealtime() + 35_000; catalog?.optJSONObject("speech")?.put("activeProvider", o.service)
-                Prefs.setVoice(app, if (pick) "talk" else "", if (pick) o.id else ""); readVoice(); h.postDelayed({ loadCatalog() }, 40_000); done(null) } else done(e?.message.orEmpty()) } }
+                Prefs.setVoice(app, if (pick) "talk" else "", if (pick) o.id else "", to); readVoice(); h.postDelayed({ loadCatalog() }, 40_000); done(null) } else done(e?.message.orEmpty()) } }
     val voiceIsTts get() = if (ownVoice != null) false else when (via) { "tts" -> true; "talk" -> false; else -> ttsProvider == "elevenlabs" && !speechIs("elevenlabs") }
     /** Los servicios de voz que tu OpenClaw tiene listos. */
     var ttsServices = emptyList<Service>(); private set
@@ -505,7 +506,7 @@ object Claw {
     fun toggleMute() { call?.let { it.muted = !it.muted; Voice.muteChanged(); changed() } }
     fun endCall(why: String? = null) {
         if (call == null) return
-        Voice.stop(); Ligera.stop(); call = null; Lock.touch(); tidy(); changed()
+        Voice.stop(); Ligera.stop(); call = null; Lock.touch(); tidy(); follow(); changed()
         if (why != null) Notif.info(app, tr("La llamada se ha cortado"), why)
     }
 
@@ -546,7 +547,7 @@ object Claw {
 
     /** Va delante de lo que dices en la llamada, para tu agente. Al leer el historial se quita, por eso no puede llevar corchetes dentro. */
     fun voiceHint(before: String = ""): String {
-        val how = Prefs.how(app, agentId).flat()
+        val how = Prefs.how(app).flat()
         return if (L.talk == "es") "[Llamada de voz: contesta breve y hablado, sin listas, tablas ni enlaces.${if (how.isEmpty()) "" else " Mis instrucciones para estas llamadas: $how."}${if (before.isEmpty()) "" else " Lo que sigue es solo contexto de la llamada, no un encargo: $before"}] "
         else "[Voice call: answer in ${L.pack.english}, short and spoken, no lists, tables or links.${if (how.isEmpty()) "" else " My instructions for these calls: $how."}${if (before.isEmpty()) "" else " What follows is only context from the call, not a request: $before"}] "
     }
@@ -625,8 +626,47 @@ object Pairing {
     }
 }
 
+/** Lo que cada mascota puede tener a su manera. La primera clave de cada grupo dice si lo tiene. */
+enum class Part(vararg val keys: String) { AGENT("agent"), LIGHT("light", "lightwas"), VOICE("via", "voiceid", "voicefor"), SPEECH("voicemodel"), THINK("think"), PASS("pass"), TALK("talklang"), HOW("how"), FAST("lighthow") }
+/**
+ * Para quién es un cambio. HERE: donde esté puesto ahora, en la mascota o en la general. PET: solo la mascota que llevas.
+ * ALL: la general, y la que llevas deja de tener lo suyo. GENERAL: solo la general.
+ */
+enum class To { HERE, PET, ALL, GENERAL }
+
 object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("p", 0)
+    // ---- Por mascota: manda lo suyo y lo que no ha cambiado sale de la general ----
+    private val plain = ThreadLocal<Boolean>()
+    /** Lo que se lea dentro es lo de la general, lleves la mascota que lleves. Solo en este hilo. */
+    fun <T> general(f: () -> T): T { val was = plain.get(); plain.set(true); try { return f() } finally { plain.set(was) } }
+    val isGeneral get() = plain.get() == true
+    fun own(c: Context, x: Part) = !isGeneral && p(c).contains("${x.keys[0]}@${petId(c)}")
+    private fun get(c: Context, x: Part, i: Int = 0) = p(c).getString(if (own(c, x)) "${x.keys[i]}@${petId(c)}" else x.keys[i], "").orEmpty()
+    private fun put(c: Context, x: Part, to: To, vararg v: String) { val id = petId(c); val mine = to == To.PET || to == To.HERE && own(c, x); val e = p(c).edit()
+        if (to == To.ALL) x.keys.forEach { e.remove("$it@$id") }
+        v.forEachIndexed { i, s -> e.putString(if (mine) "${x.keys[i]}@$id" else x.keys[i], s) }; e.apply() }
+    /** Vuelve a usar la general. */
+    fun drop(c: Context, x: Part) { val e = p(c).edit(); x.keys.forEach { e.remove("$it@${petId(c)}") }; e.apply() }
+    /** El agente que esa mascota tiene para ella; null si usa el de la general. */
+    fun petAgent(c: Context, pet: String): String? = p(c).getString("agent@$pet", null)
+    /** Un agente recién creado para esa mascota, que empieza sin instrucciones de llamada. */
+    fun give(c: Context, pet: String, id: String) = p(c).edit().putString("agent@$pet", id).putString("how@$pet", "").putString("lighthow@$pet", "").apply()
+    /** Lo usan también otras mascotas o la general. */
+    fun shared(c: Context, id: String, pet: String) = p(c).getString("agent", "") == id || Pets.all(c).any { it != pet && petAgent(c, it) == id }
+    /** Ese agente ya no existe: quien lo tuviera vuelve al de la general, y la general al principal. */
+    fun unlink(c: Context, id: String) { val s = p(c); val e = s.edit(); s.all.forEach { (k, v) -> if (k.startsWith("agent@") && v == id) e.remove(k) }; if (s.getString("agent", "") == id) e.putString("agent", ""); e.apply() }
+    fun dropPet(c: Context, pet: String) { val s = p(c); val e = s.edit(); s.all.keys.filter { it.endsWith("@$pet") }.forEach { e.remove(it) }; e.apply() }
+    /** Antes lo tenía cada agente y todo lo demás era común: eso pasa a la general, y cada mascota se queda con el agente que la llevaba. */
+    fun toPets(c: Context, ids: List<String>, main: String) { val s = p(c); if (s.getBoolean("perpet", false)) return
+        val now = s.getString("agent", "").orEmpty().ifEmpty { main }; val pet = petId(c); val all = Pets.all(c); val e = s.edit(); val old = s.getString("style", "").orEmpty()
+        fun words(k: String, id: String) = s.getString("${k}_$id", null) ?: old
+        fun give(p: String, id: String) { e.putString("agent@$p", id); for (k in listOf("how", "lighthow")) { e.putString("$k@$p", words(k, id)); e.remove("${k}_$id") } }
+        // El que creaste para tu mascota es suyo: la general se queda con el principal.
+        val base = if (now != main && now in made(c)) main else now; val done = hashSetOf(pet); if (base != now) { give(pet, now); e.putString("agent", ""); s.getString("petfor_$base", null)?.let { done += it } }
+        for (k in listOf("how", "lighthow")) { e.putString(k, words(k, base)); e.remove("${k}_$base") }
+        for (id in ids) if (id != now && id != base) s.getString("petfor_$id", null)?.let { if (it in all && done.add(it)) give(it, id) }
+        s.all.keys.filter { it.startsWith("petfor_") }.forEach { e.remove(it) }; e.remove("style").putBoolean("perpet", true).apply() }
     fun askedNotif(c: Context) = p(c).getBoolean("notif", false)
     fun setAskedNotif(c: Context) = p(c).edit().putBoolean("notif", true).apply()
     fun askedMic(c: Context) = p(c).getBoolean("mic", false)
@@ -646,15 +686,14 @@ object Prefs {
     fun alerts(c: Context) = p(c).getBoolean("alerts", false) && paired(c)
     fun setAlerts(c: Context, v: Boolean) = p(c).edit().putBoolean("alerts", v).apply()
     /** Modelo para la charla: vacío, el que elija la app; «-», siempre tu agente. */
-    fun light(c: Context) = p(c).getString("light", "").orEmpty()
-    fun setLight(c: Context, v: String) = p(c).edit().putString("light", v).apply()
+    fun light(c: Context) = get(c, Part.LIGHT)
+    fun setLight(c: Context, v: String, to: To = To.HERE, was: String = lightWas(c)) = put(c, Part.LIGHT, to, v, was)
     /** La última vez elegiste escuchar en la oreja. */
     fun ear(c: Context) = p(c).getBoolean("ear", false)
     fun setEar(c: Context, v: Boolean) = p(c).edit().putBoolean("ear", v).apply()
     /** El modelo ligero que ya ha demostrado que sabe pasar los encargos. */
     /** El modelo de la charla que había antes de hablar directo con tu agente. */
-    fun lightWas(c: Context) = p(c).getString("lightwas", "").orEmpty()
-    fun setLightWas(c: Context, v: String) = p(c).edit().putString("lightwas", v).apply()
+    fun lightWas(c: Context) = get(c, Part.LIGHT, 1)
     fun asks(c: Context, id: String) = p(c).getString("asks_$id", "").orEmpty()
     fun setAsks(c: Context, id: String, v: String) = p(c).edit().putString("asks_$id", v).apply()
     fun lightOk(c: Context) = p(c).getString("lightok", "").orEmpty()
@@ -666,35 +705,38 @@ object Prefs {
     fun loud(c: Context) = p(c).getBoolean("loud", true)
     fun setLoud(c: Context, v: Boolean) = p(c).edit().putBoolean("loud", v).apply()
     /** Tu frase al pasar un encargo; vacía, la de siempre. */
-    fun pass(c: Context) = p(c).getString("pass", "").orEmpty()
-    fun setPass(c: Context, v: String) = p(c).edit().putString("pass", v).apply()
-    fun think(c: Context) = p(c).getString("think", "").orEmpty()
-    fun setThink(c: Context, v: String) = p(c).edit().putString("think", v).apply()
-    fun voiceModel(c: Context) = p(c).getString("voicemodel", "").orEmpty()
-    fun setVoiceModel(c: Context, v: String) = p(c).edit().putString("voicemodel", v).apply()
+    fun pass(c: Context) = get(c, Part.PASS)
+    fun setPass(c: Context, v: String, to: To = To.HERE) = put(c, Part.PASS, to, v)
+    fun think(c: Context) = get(c, Part.THINK)
+    fun setThink(c: Context, v: String, to: To = To.HERE) = put(c, Part.THINK, to, v)
+    fun voiceModel(c: Context) = get(c, Part.SPEECH)
+    fun setVoiceModel(c: Context, v: String, to: To = To.HERE) = put(c, Part.SPEECH, to, v)
     /** Milisegundos de cada paso en la última llamada. */
     fun took(c: Context, k: String): Long? = p(c).getLong("t_$k", 0).takeIf { it > 0 }
     fun setTook(c: Context, m: Map<String, Long?>) = p(c).edit().apply { m.forEach { (k, v) -> if (v == null) remove("t_$k") else putLong("t_$k", v) } }.apply()
     /** Idioma de la app y de la llamada: vacío, el del móvil. */
     fun uiLang(c: Context) = p(c).getString("lang", "").orEmpty()
     fun setUiLang(c: Context, v: String) = p(c).edit().putString("lang", v).apply()
-    fun talkLang(c: Context) = p(c).getString("talklang", "").orEmpty()
-    fun setTalkLang(c: Context, v: String) = p(c).edit().putString("talklang", v).apply()
+    fun talkLang(c: Context) = get(c, Part.TALK)
+    fun setTalkLang(c: Context, v: String, to: To = To.HERE) = put(c, Part.TALK, to, v)
     /** Vacío: el principal de tu OpenClaw. */
-    fun agent(c: Context) = p(c).getString("agent", "").orEmpty()
-    fun setAgent(c: Context, v: String) = p(c).edit().putString("agent", v).apply()
+    fun agent(c: Context) = get(c, Part.AGENT)
+    fun setAgent(c: Context, v: String, to: To = To.HERE) { put(c, Part.AGENT, to, v); if (to != To.PET || v.isEmpty()) return
+        // Instrucciones de antes, de cuando las guardaba cada agente y ninguna mascota lo llevaba.
+        val s = p(c); val e = s.edit(); for (k in listOf("how", "lighthow")) s.getString("${k}_$v", null)?.takeIf { it.isNotEmpty() && !s.contains("$k@${petId(c)}") }?.let { e.putString("$k@${petId(c)}", it).remove("${k}_$v") }; e.apply() }
     /** Quién escucha: vacío, automático; «phone», el móvil; si no, un servicio de tu OpenClaw. */
     fun ears(c: Context) = p(c).getString("ears", "").orEmpty()
     fun setEars(c: Context, v: String) = p(c).edit().putString("ears", v).apply()
     /** De qué ajuste de tu OpenClaw sale la voz: vacío, automático; «talk» o «tts». */
-    fun voiceVia(c: Context) = p(c).getString("via", "").orEmpty()
-    fun own(c: Context): Claw.Own? = runCatching { JSONObject(p(c).getString("own", "").orEmpty()).let { Claw.Own(it.getString("agent"), it.getString("service"), it.getString("id"), it.getJSONObject("shape"), it.getString("from")) } }.getOrNull()
-    fun ownFor(c: Context): String? = p(c).getString("ownfor", null)
-    fun setOwn(c: Context, o: Claw.Own?, agent: String) = p(c).edit().putString("ownfor", agent).putString("own", o?.let { JSONObject().put("agent", it.agent).put("service", it.service).put("id", it.id).put("shape", it.shape).put("from", it.from).toString() }.orEmpty()).apply()
+    fun voiceVia(c: Context) = get(c, Part.VOICE)
+    /** La voz que cada agente tiene puesta en tu OpenClaw, según la última vez que se miró. */
+    fun knowsVoice(c: Context, agent: String) = p(c).let { it.contains("own_$agent") || it.getString("ownfor", null) == agent }
+    fun voiceOf(c: Context, agent: String): Claw.Own? = p(c).let { s -> s.getString("own_$agent", null) ?: s.getString("own", "").takeIf { s.getString("ownfor", null) == agent } }?.takeIf { it.isNotEmpty() }?.let { t -> runCatching { JSONObject(t).let { Claw.Own(it.getString("agent"), it.getString("service"), it.getString("id"), it.getJSONObject("shape"), it.getString("from")) } }.getOrNull() }
+    fun setVoiceOf(c: Context, o: Claw.Own?, agent: String) = p(c).edit().putString("own_$agent", o?.let { JSONObject().put("agent", it.agent).put("service", it.service).put("id", it.id).put("shape", it.shape).put("from", it.from).toString() }.orEmpty()).apply()
     /** La voz concreta, solo con «talk». */
-    fun voiceId(c: Context) = p(c).getString("voiceid", "").orEmpty()
-    fun setVoice(c: Context, via: String, id: String) = p(c).edit().putString("via", via).putString("voiceid", id).putString("voicefor", if (id.isEmpty()) "" else Claw.talkVoice?.id.orEmpty()).apply()
-    fun voiceFor(c: Context) = p(c).getString("voicefor", "").orEmpty()
+    fun voiceId(c: Context) = get(c, Part.VOICE, 1)
+    fun setVoice(c: Context, via: String, id: String, to: To = To.HERE) = put(c, Part.VOICE, to, via, id, if (id.isEmpty()) "" else Claw.talkVoice?.id.orEmpty())
+    fun voiceFor(c: Context) = get(c, Part.VOICE, 2)
     /** Situaciones en las que has quitado la huella, y cada cuánto se vuelve a pedir en las demás. */
     fun lockOff(c: Context): Set<String> = p(c).getStringSet("lockoff", null).orEmpty().toSet()
     fun lockAfter(c: Context) = p(c).getInt("lockafter", 0)
@@ -712,26 +754,21 @@ object Prefs {
     fun setPetId(c: Context, v: String) = p(c).edit().putString("petid", v).apply()
     fun pets(c: Context) = p(c).getString("pets", "").orEmpty()
     fun setPets(c: Context, v: String) = p(c).edit().putString("pets", v).commit()
-    /** La mascota de cada agente, y los agentes que se han creado desde esta app. */
-    fun petFor(c: Context, agent: String): String? = p(c).getString("petfor_$agent", null)
-    fun setPetFor(c: Context, agent: String, v: String) = p(c).edit().putString("petfor_$agent", v).apply()
+    /** Los agentes que se han creado desde esta app. */
     fun made(c: Context): Set<String> = p(c).getStringSet("made", null).orEmpty().toSet()
     fun addMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) + id).apply()
-    fun dropMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) - id).remove("petfor_$id").remove("how_$id").remove("lighthow_$id").apply()
+    fun dropMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) - id).remove("how_$id").remove("lighthow_$id").remove("own_$id").remove("asks_$id").apply()
     /** El color de la langosta. */
     fun skin(c: Context) = p(c).getString("skin", "").orEmpty()
     fun setSkin(c: Context, v: String) = p(c).edit().putString("skin", v).apply()
     const val PET_MIN = 40; const val PET_MAX = 160
-    /** Instrucciones para las llamadas, con tus palabras y aparte para cada agente: las suyas y las del modelo rápido que habla por él. */
-    fun how(c: Context, id: String) = p(c).getString("how_$id", null) ?: oldStyle(c)
-    fun setHow(c: Context, id: String, v: String) = p(c).edit().putString("how_$id", v.trim().take(HOW_MAX)).apply()
-    fun lightHow(c: Context, id: String) = p(c).getString("lighthow_$id", null) ?: oldStyle(c)
-    fun setLightHow(c: Context, id: String, v: String) = p(c).edit().putString("lighthow_$id", v.trim().take(HOW_MAX)).apply()
+    /** Instrucciones para las llamadas, con tus palabras: las de tu agente y las del modelo rápido que habla por él. */
+    fun how(c: Context) = if (p(c).getBoolean("perpet", false)) get(c, Part.HOW) else before(c, "how")
+    fun setHow(c: Context, v: String, to: To = To.HERE) = put(c, Part.HOW, to, v.trim().take(HOW_MAX))
+    fun lightHow(c: Context) = if (p(c).getBoolean("perpet", false)) get(c, Part.FAST) else before(c, "lighthow")
+    fun setLightHow(c: Context, v: String, to: To = To.HERE) = put(c, Part.FAST, to, v.trim().take(HOW_MAX))
     const val HOW_MAX = 1000
-    /** Antes había un solo texto para todos: se copia a cada agente en cuanto se sabe cuáles hay. */
-    private fun oldStyle(c: Context) = p(c).getString("style", "").orEmpty()
-    fun splitStyle(c: Context, ids: List<String>) { val s = p(c); val old = s.getString("style", null) ?: return
-        s.edit().apply { for (id in ids) for (k in listOf("how_$id", "lighthow_$id")) if (!s.contains(k)) putString(k, old) }.remove("style").apply() }
+    private fun before(c: Context, k: String) = p(c).let { it.getString("${k}_${Claw.agentId}", null) ?: it.getString("style", "").orEmpty() }
     /** Mientras no la cambies, la petición va en el idioma de la app. */
     private const val QUICK = "Hazme un resumen del día en tres o cuatro frases."
     fun quick(c: Context) = p(c).getString("quick", null) ?: tr(QUICK)

@@ -98,7 +98,7 @@ object Agentes {
      * [done]: el error si sigue ahí, o un aviso si ya no está pero le ha quedado algo por limpiar.
      */
     fun delete(id: String, done: (error: String?, left: String?) -> Unit) { val g = Claw.owner
-        fun gone(left: String?) { val c = Claw.context; if (Claw.agentId == id) Claw.pickAgent(""); Prefs.dropMade(c, id); Ligera.load(c, g, Claw.mainKey) { done(null, left) } }
+        fun gone(left: String?) { val c = Claw.context; Prefs.unlink(c, id); Prefs.dropMade(c, id); Claw.follow(); Ligera.load(c, g, Claw.mainKey) { done(null, left) } }
         g.request("agents.delete", JSONObject().put("agentId", id).put("deleteFiles", true), 180_000) { r, e -> if (r != null) return@request gone(null)
             val why = e?.message.orEmpty()
             g.request("agents.list") { l, _ -> val a = l?.optJSONArray("agents")
@@ -127,11 +127,8 @@ object Agentes {
     }
 }
 
-/**
- * La pantalla para crear un agente contando cómo quieres que sea. [pet]: la mascota que llevará.
- * [back]: la que vuelve a ponerse el agente de ahora, si la nueva se ha añadido solo para este.
- */
-class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: String = "", prompt: String = "", private var pet: String = Prefs.petId(a), private val back: String? = null) {
+/** La pantalla para crear un agente contando cómo quieres que sea. [pet]: la mascota con la que hablarás con él. */
+class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: String = "", prompt: String = "", private var pet: String = Prefs.petId(a)) {
     private var model = ""; private var who = Agentes.ALL; private var busy = false
     private val d = Dialog(a, R.style.Whole)
     private val title = a.field(tr("Por ejemplo: Luna"), InputType.TYPE_TEXT_FLAG_CAP_WORDS, R.color.container).apply { setText(name); filters = arrayOf(android.text.InputFilter.LengthFilter(30)) }
@@ -143,7 +140,7 @@ class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: Str
 
     fun show() {
         fun part(label: String, v: View) = a.column(a.text(label, 14f, R.color.on, true).apply { setPadding(a.dp(4), 0, a.dp(4), 0) }, v, gap = 6)
-        note.text = tr("Se crea en tu OpenClaw con sus propias instrucciones y su propia memoria, y pasas a hablar con él en esta app. Los demás siguen igual y puedes volver a ellos en Ajustes, en Agente.")
+        note.text = tr("Se crea en tu OpenClaw con sus propias instrucciones y su propia memoria, y pasas a hablar con él en esta app. Los demás siguen igual y puedes volver a ellos en Mascota, en Agente.")
         note.setPadding(a.dp(4), 0, a.dp(4), 0)
         val rows = a.group(a.item(tr("Modelo"), brain, R.drawable.i_gear) { if (!busy) models() }, a.item(tr("A quién puede consultar"), ask, R.drawable.i_speak) { if (!busy) s.consults(tr("A quién puede consultar"), "", who) { who = it; draw() } },
             a.item(tr("Mascota"), face, R.drawable.i_paw) { if (!busy) { val l = Pets.all(a); a.choose(tr("Mascota"), l.map { Pets.name(a, it) }, l.indexOf(pet)) { pet = l[it]; draw() } } })
@@ -163,10 +160,8 @@ class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: Str
         s.withOwner(tr("Crear un agente")) { end -> busy = true; d.setCancelable(false); draw()
             Agentes.create(n, p, model, who, { t -> go.text = t }) { id, e, blocked -> end(); busy = false; d.setCancelable(true); go.text = tr("Crear agente"); if (a.isDestroyed) return@create; draw()
                 if (id == null) return@create a.toast(tr("Tu OpenClaw no lo ha creado: %s", e))
-                // Empieza sin instrucciones de llamada, aunque antes hubiera otro con el mismo identificador.
-                Prefs.setHow(a, id, ""); Prefs.setLightHow(a, id, ""); Prefs.addMade(a, id); Prefs.setPetFor(a, id, pet)
-                back?.let { if (it in Pets.all(a)) Pets.use(a, it) }
-                d.dismiss(); if (Claw.call == null) Claw.pickAgent(id); s.redraw()
+                Prefs.addMade(a, id); if (pet !in Pets.all(a)) pet = Prefs.petId(a); Prefs.give(a, pet, id)
+                d.dismiss(); if (pet != Prefs.petId(a)) Pets.use(a, pet) else Claw.follow(); s.redraw()
                 a.dialog(tr("%s ya está en tu OpenClaw", n)).setMessage(when { e != null -> tr("Está creado, pero no he podido terminar de configurarlo: %s", e); blocked -> tr("Ya hablas con él. Para que consulte a otros agentes, antes hay que permitirlo en los ajustes generales de tu OpenClaw (tools.agentToAgent).")
                     who == Agentes.NOBODY -> tr("Ya hablas con él en la app."); else -> tr("Ya hablas con él en la app. En el chat o en una llamada puedes decirle que consulte a otro agente por su nombre.") }).setPositiveButton(tr("Entendido"), null).show() } }
     }
