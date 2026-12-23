@@ -127,6 +127,8 @@ class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: Str
         s.withOwner(tr("Crear un agente")) { end -> busy = true; d.setCancelable(false); draw()
             Agentes.create(n, p, model, who, { t -> go.text = t }) { id, e, blocked -> end(); busy = false; d.setCancelable(true); go.text = tr("Crear agente"); if (a.isDestroyed) return@create; draw()
                 if (id == null) return@create a.toast(tr("Tu OpenClaw no lo ha creado: %s", e))
+                // Empieza sin instrucciones de llamada, aunque antes hubiera otro con el mismo identificador.
+                Prefs.setHow(a, id, ""); Prefs.setLightHow(a, id, "")
                 d.dismiss(); if (Claw.call == null) Claw.pickAgent(id); s.redraw()
                 a.dialog(tr("%s ya está en tu OpenClaw", n)).setMessage(when { e != null -> tr("Está creado, pero no he podido terminar de configurarlo: %s", e); blocked -> tr("Ya hablas con él. Para que consulte a otros agentes, antes hay que permitirlo en los ajustes generales de tu OpenClaw (tools.agentToAgent).")
                     who == Agentes.NOBODY -> tr("Ya hablas con él en la app."); else -> tr("Ya hablas con él en la app. En el chat o en una llamada puedes decirle que consulte a otro agente por su nombre.") }).setPositiveButton(tr("Entendido"), null).show() } }

@@ -34,8 +34,7 @@ class Ajustes(private val a: MainActivity) {
     /** Cómo habla contigo en las llamadas. */
     fun manner(): Array<View> = arrayOf(
         line(tr("Idioma de la llamada"), { Prefs.talkLang(a).let { if (it.isEmpty()) tr("El mismo que la app") else L.name(it) } }, R.drawable.i_globe) {
-            pick(tr("Idioma de la llamada"), listOf("") + L.CODES, Prefs.talkLang(a), { if (it.isEmpty()) tr("El mismo que la app") else L.name(it) }) { Prefs.setTalkLang(a, it); (a.application as App).language(); redraw() } },
-        line(tr("Cómo quieres que te hable"), { Prefs.style(a).ifEmpty { tr("Sin indicaciones") } }, R.drawable.i_speak) { style() })
+            pick(tr("Idioma de la llamada"), listOf("") + L.CODES, Prefs.talkLang(a), { if (it.isEmpty()) tr("El mismo que la app") else L.name(it) }) { Prefs.setTalkLang(a, it); (a.application as App).language(); redraw() } })
     fun connection(host: () -> Unit, forget: () -> Unit): Array<View> = arrayOf(
         line(tr("Dirección de tu OpenClaw"), { Prefs.host(a) }, R.drawable.i_home) { host() },
         line(tr("Agente"), ::agentName, R.drawable.i_chat) { agent() },
@@ -69,11 +68,12 @@ class Ajustes(private val a: MainActivity) {
         val hear = a.step(1, false, head("oir") { tr("Te escucha") }, live(14f) { tr("Pasa lo que dices a texto.") },
             line(tr("Modelo"), ::earsNow) { ears() },
             switch(tr("Cancelación de ruido (software)"), now = { Prefs.hush(a) }) { Prefs.setHush(a, it); redraw() })
-        val own = arrayOf(line(tr("Modelo de tu agente"), ::brain) { brains() }, line(tr("Cuánto piensa en las llamadas"), { thinkName(Prefs.think(a)) }) { thinking() })
+        val own = arrayOf(line(tr("Instrucciones para las llamadas"), { brief(Prefs.how(a, Claw.agentId)) }) { how() }, line(tr("Modelo de tu agente"), ::brain) { brains() }, line(tr("Cuánto piensa en las llamadas"), { thinkName(Prefs.think(a)) }) { thinking() })
         if (direct) return listOf(hear, a.step(2, false, head("agente") { tr("Te contesta %s", Ligera.agent) }, live(14f) { tr("Recibe todo lo que dices y contesta con sus herramientas y permisos.") }, alone(), *own), voice(3))
         return listOf(hear, a.step(2, false, head("pensar") { tr("Te contesta") },
             live(14f) { if (solo) tr("No hay modelo rápido: todo va directo a %s.", Ligera.agent) else tr("Si solo charlas, responde al momento y salta al paso 4. Si es un encargo, se lo pasa a %s.", Ligera.agent) },
             alone(), line(tr("Modelo"), { Ligera.model?.let { Ligera.nice(it) } ?: tr("Ninguno: siempre %s", Ligera.agent) }) { model() },
+            line(tr("Instrucciones para las llamadas"), { brief(Prefs.lightHow(a, Claw.agentId)) }) { lightHow() },
             line(tr("Qué dice al pasar un encargo"), { if (solo) tr("Nada: %s contesta a todo", Ligera.agent) else "«${Ligera.phrase()}»" }) { phrase() }),
             a.step(3, false, head("agente") { tr("%s hace el encargo", Ligera.agent).replaceFirstChar(Char::uppercase) }, live(14f) { if (solo) tr("Con sus herramientas y permisos.") else tr("Con sus herramientas y permisos. Solo entra si hace falta.") }, *own), voice(4))
     }
@@ -137,8 +137,9 @@ class Ajustes(private val a: MainActivity) {
     fun redraw() { Claw.changed(); a.again() }
 
     private fun <T> pick(title: String, l: List<T>, now: T, name: (T) -> String, set: (T) -> Unit) = a.choose(title, l.map(name), l.indexOf(now)) { set(l[it]) }
-    private fun write(title: String, sub: String, text: String, ok: String, lines: Int = 1, done: (String) -> Unit) {
+    private fun write(title: String, sub: String, text: String, ok: String, lines: Int = 1, max: Int = 0, done: (String) -> Unit) {
         val f = a.field("", bg = R.color.highest, type = if (lines > 1) InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        if (max > 0) f.filters = arrayOf(android.text.InputFilter.LengthFilter(max))
         f.setText(text); if (lines == 1) f.setSelectAllOnFocus(true) else f.setSelection(text.length); if (lines > 1) { f.minLines = lines; f.maxLines = 8; f.gravity = android.view.Gravity.TOP }
         val box = a.column(*listOfNotNull(if (sub.isEmpty()) null else a.text(sub, 14f), f).toTypedArray(), gap = 10); box.setPadding(a.dp(20), a.dp(12), a.dp(20), 0)
         a.dialog(title).setView(android.widget.ScrollView(a).apply { addView(box) }).setPositiveButton(ok) { _, _ -> done(f.text.toString().trim()) }.setNegativeButton(tr("Cancelar"), null).show()
@@ -242,7 +243,13 @@ class Ajustes(private val a: MainActivity) {
     private fun earsPick(w: String) = if (w.isEmpty()) earsAuto() else earsName(w)
     private fun ears() = pick(tr("Quién pasa tu voz a texto"), listOf("") + Claw.listeners2.map { it.id } + "phone", Prefs.ears(a), ::earsPick) { Prefs.setEars(a, it); redraw() }
 
-    private fun style() = write(tr("Cómo quieres que te hable"), tr("Con tus palabras. Por ejemplo: trátame de usted, sé directa, usa frases muy cortas."), Prefs.style(a), tr("Guardar"), 3) { Prefs.setStyle(a, it); redraw() }
+    // ---- Instrucciones de llamada, aparte para cada agente ----
+    private fun orders(s: String) = s.ifEmpty { tr("Sin instrucciones") }
+    private fun brief(s: String) = orders(s.replace(Regex("\\s+"), " ").let { if (it.length > 120) it.take(118).trimEnd() + "…" else it })
+    private fun how() { val id = Claw.agentId; if (id.isEmpty()) return a.toast(tr("Aún no he podido preguntar a tu OpenClaw."))
+        write(tr("Instrucciones para %s", Ligera.agent), tr("Solo para este agente y solo en las llamadas de esta app: cómo te habla y qué debe comprobar. Por ejemplo: háblame de usted. Antes de decirme que un correo está enviado, míralo en la carpeta de enviados."), Prefs.how(a, id), tr("Guardar"), 4, Prefs.HOW_MAX) { Prefs.setHow(a, id, it); redraw() } }
+    private fun lightHow() { val id = Claw.agentId; if (id.isEmpty()) return a.toast(tr("Aún no he podido preguntar a tu OpenClaw."))
+        write(tr("Instrucciones para el modelo rápido"), tr("Solo cuando habla en nombre de %s: cómo te habla y qué debe pasarle siempre. Por ejemplo: usa frases muy cortas. Si te pregunto si algo está hecho o enviado, pásaselo para que lo compruebe.", Ligera.agent), Prefs.lightHow(a, id), tr("Guardar"), 4, Prefs.HOW_MAX) { Prefs.setLightHow(a, id, it); redraw() } }
 
     // ---- Con tus palabras ----
     /** Abre la conexión de propietario tras la huella y la mantiene hasta que se llama a end. */
@@ -275,7 +282,12 @@ class Ajustes(private val a: MainActivity) {
         if (!Claw.voiceIsTts && Claw.voiceModels.isNotEmpty()) append("- voice_model: ${list(Claw.voiceModels + "auto")}. Now: ${Prefs.voiceModel(a).ifEmpty { "auto" }}. Model that turns the answer into speech.\n")
         if (Claw.levels.isNotEmpty()) append("- call_thinking: ${list(Claw.levels + "auto")}. Now: ${Prefs.think(a).ifEmpty { "auto" }}. How much the agent thinks before answering in calls.\n")
         append("- handover_phrase: free text of up to $PHRASE characters, or \"auto\". Now: ${JSONObject.quote(Prefs.pass(a).ifEmpty { "auto" })}. Exactly what is said aloud in calls when a task is handed to the agent. Write only the words to say; write {agent} where the agent's name goes.\n")
-        append("- style: free text, or \"\" to clear it. Now: ${JSONObject.quote(Prefs.style(a))}. How the person wants to be spoken to: tone, length, form of address. Write the complete new text, keeping what still applies, in the person's language. Leave out who does the tasks and what is said when handing them over: that is not style.\n")
+        // La del agente actual y, aparte, las de los demás, por si en la misma petición se cambia de agente.
+        fun now(f: (String) -> String): String { val o = JSONObject(); Ligera.agents.forEach { g -> if (Claw.canPick && g.id != Claw.agentId && f(g.id).isNotEmpty()) o.put(g.id, f(g.id)) }
+            return JSONObject.quote(f(Claw.agentId)) + if (o.length() == 0) "" else " (only if you also change \"agent\", start from that agent's text instead: $o)" }
+        append("- agent_instructions: free text, or \"\" to clear it. The person's instructions for the agent in calls: how it talks to them (tone, length, form of address) and what it must check or keep in mind. Each agent has its own; these belong to the current agent, or to the one you give in \"agent\". Now: ${now { Prefs.how(a, it) }}.\n")
+        append("- fast_model_instructions: free text, or \"\" to clear it. The same, for the fast model that answers small talk on behalf of that agent: how it talks and which extra things it must always hand over to the agent, for example questions about whether something is done. It has no tools and cannot check anything, so it can never be told to do more by itself. Now: ${now { Prefs.lightHow(a, it) }}.\n")
+        append("  For these two, the value is always one plain string, never an object: the complete new text in the person's language, keeping what still applies. How they want to be spoken to goes in both. Something to be verified goes in both: the fast model hands it over, the agent verifies it. What is said aloud when handing over is handover_phrase, not this.\n")
         append("- ignore_background: true or false. Now: ${Prefs.hush(a)}. The app calls it software noise cancellation. In calls, ignores the TV, other voices and noise around: only a voice close to the phone is heard.\n")
         append("- earpiece: true or false. Now: ${Prefs.ear(a)}. true plays calls at the ear, false on the loudspeaker.\n- floating_pet: true or false. Now: ${Prefs.pet(a)}. The lobster over other apps.\n")
         append("- pet_size: whole number from ${Prefs.PET_MIN} to ${Prefs.PET_MAX}, in percent. Now: ${Prefs.petSize(a)}. Size of the floating pet.\n- pet_name: free text of up to 24 characters. Now: ${JSONObject.quote(Prefs.petName(a))}. The pet's name.\n")
@@ -304,7 +316,13 @@ class Ajustes(private val a: MainActivity) {
         str("voice_model")?.let(::auto)?.takeIf { (it.isEmpty() || it in Claw.voiceModels) && it != Prefs.voiceModel(a) }?.let { l += Change("voice_model", tr("Modelo de voz"), voiceModelName(it), voiceModelName(Prefs.voiceModel(a))) { Prefs.setVoiceModel(a, it) } }
         str("call_thinking")?.let(::auto)?.takeIf { (it.isEmpty() || it in Claw.levels) && it != Prefs.think(a) }?.let { l += Change("call_thinking", tr("Cuánto piensa en las llamadas"), thinkName(it), thinkName(Prefs.think(a))) { Prefs.setThink(a, it) } }
         str("handover_phrase")?.let(::auto)?.replace(Regex("\\s+"), " ")?.take(PHRASE)?.takeIf { it != Prefs.pass(a) }?.let { l += Change("handover_phrase", tr("Qué dice al pasar un encargo"), "«${Ligera.phrase(it)}»", "«${Ligera.phrase()}»") { Prefs.setPass(a, it) } }
-        str("style")?.takeIf { it != Prefs.style(a) }?.let { l += Change("style", tr("Cómo quieres que te hable"), it.take(600).ifEmpty { tr("Sin indicaciones") }, Prefs.style(a).ifEmpty { tr("Sin indicaciones") }) { Prefs.setStyle(a, it) } }
+        // Si a la vez se cambia de agente, son para el nuevo.
+        val whose = l.firstOrNull { it.key == "agent" }?.let { auto(str("agent").orEmpty()) }?.ifEmpty { Ligera.agents.firstOrNull()?.id } ?: Claw.agentId
+        val name = Ligera.agents.firstOrNull { it.id == whose }?.name?.ifEmpty { null } ?: Ligera.agent
+        // Si aun así viene repartido por agentes, solo cuenta lo de este.
+        fun text(k: String) = if (j.opt(k) is JSONObject) (j.getJSONObject(k).opt(whose) as? String)?.trim() else (j.opt(k) as? String)?.trim()
+        if (whose.isNotEmpty()) { text("agent_instructions")?.take(Prefs.HOW_MAX)?.takeIf { it != Prefs.how(a, whose) }?.let { l += Change("agent_instructions", tr("Instrucciones para %s", name), orders(it), orders(Prefs.how(a, whose))) { Prefs.setHow(a, whose, it) } }
+            text("fast_model_instructions")?.take(Prefs.HOW_MAX)?.takeIf { it != Prefs.lightHow(a, whose) }?.let { l += Change("fast_model_instructions", tr("Instrucciones para el modelo rápido"), orders(it), orders(Prefs.lightHow(a, whose))) { Prefs.setLightHow(a, whose, it) } } }
         bool("ignore_background", tr("Cancelación de ruido (software)"), Prefs.hush(a)) { Prefs.setHush(a, it) }
         bool("earpiece", tr("Llamadas en la oreja"), Prefs.ear(a)) { Prefs.setEar(a, it) }
         bool("floating_pet", tr("Mascota en pantalla"), Prefs.pet(a)) { if (it != Prefs.pet(a)) a.togglePet() }

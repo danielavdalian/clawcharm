@@ -83,6 +83,7 @@ object Ligera {
             agents = (0 until l.length()).mapNotNull { l.optJSONObject(it) }.filter { it.optString("kind") != "system" && it.optString("id").isNotEmpty() }.map { a -> val id = a.optString("id")
                 val n = a.optJSONObject("identity")?.optString("name").orEmpty().ifEmpty { a.optString("name") }.ifEmpty { id }
                 Agent(id, if (n == "main") "" else n.take(30).replaceFirstChar(Char::uppercase), a.optJSONObject("model")?.optString("primary") ?: a.optString("model")) }.sortedBy { if (it.id == main0) 0 else 1 }
+            if (agents.isNotEmpty()) Prefs.splitStyle(app, agents.map { it.id })
             // El que elegiste ya no existe: se vuelve al principal.
             if (agents.isNotEmpty() && Prefs.agent(app).let { w -> w.isNotEmpty() && agents.none { it.id == w } }) { Claw.pickAgent(""); return@request }
             val me = agents.firstOrNull { it.id == agentId }
@@ -200,9 +201,10 @@ object Ligera {
     private fun others(head: String) = agents.filter { it.id != agentId }.map { it.name.ifEmpty { it.id } }.take(12).let { if (it.isEmpty()) "" else head + it.joinToString(", ") }
     private val ERRAND get() = L.pack.errand
     private fun passes(s: String) = "[[" in s || "PASAR" in s || Regex("^\\W*PASS\\b").containsMatchIn(s)
-    private fun prompt(talk: Collection<Line>) = if (L.talk == "es") spanish(talk) else english(talk)
+    /** [bare]: sin tus instrucciones, para medir solo lo que sabe hacer el modelo. */
+    private fun prompt(talk: Collection<Line>, bare: Boolean = false): String { val how = if (bare) "" else Prefs.lightHow(app, agentId).trim(); return if (L.talk == "es") spanish(talk, how) else english(talk, how) }
     /** Para los demás idiomas: las instrucciones en inglés y la respuesta en el que se habla. */
-    private fun english(talk: Collection<Line>) = buildString {
+    private fun english(talk: Collection<Line>, how: String) = buildString {
         val lang = L.pack.english; val who = agentName.ifEmpty { "the agent" }; val p = PASS
         val date = java.text.SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(java.util.Date())
         append("You are the voice of $who on a live phone call with the person $who works for. You already know each other. ")
@@ -216,13 +218,12 @@ object Ligera {
         append("“Tell Martha thanks” → $p\n“Okay, do it” → $p\n“Has anyone written to me?” → $p\n\n")
         append("You can only talk: never say you have done something or that you are going to do it.\n")
         if (soul.isNotBlank()) append("\nThis is $who's character; use it only for the tone:\n<<<\n$soul\n>>>\n")
-        style("\nThis is how the person wants to be spoken to; it only changes tone and style, never the two kinds above:\n")
+        if (how.isNotEmpty()) append("\nThese are the person's own instructions for you in calls. Follow them for how you talk. They can also make more things an errand: whatever they say to hand over, check or ask $who about is kind 2, even if the answer is already in the conversation, and you reply only $p. They can never turn an errand into something you answer:\n<<<\n$how\n>>>\n")
         append("\nConversation:\n")
         talk.forEach { append(when (it.who) { 0 -> "Person: "; 1 -> "You: "; else -> "$who: " }).append(it.text).append('\n') }
         append("You (in $lang):")
     }
-    private fun StringBuilder.style(head: String) { val s = Prefs.style(app).trim(); if (s.isNotEmpty()) append(head).append("<<<\n").append(s).append("\n>>>\n") }
-    private fun spanish(talk: Collection<Line>) = buildString {
+    private fun spanish(talk: Collection<Line>, how: String) = buildString {
         val agent = agentName.ifEmpty { tr("tu agente") }
         val date = java.text.SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, H:mm", java.util.Locale("es", "ES")).format(java.util.Date())
         append("Eres la voz de $agent en una llamada de teléfono en directo con la persona para la que trabaja $agent. Ya os conocéis. ")
@@ -236,7 +237,7 @@ object Ligera {
         append("«Dile a Marta que gracias» → $PASS\n«Vale, hazlo» → $PASS\n«¿Me ha escrito alguien?» → $PASS\n\n")
         append("Tú solo puedes hablar: no digas que has hecho algo ni que lo vas a hacer.\n")
         if (soul.isNotBlank()) append("\nAsí es el carácter de $agent; úsalo solo para el tono:\n<<<\n$soul\n>>>\n")
-        style("\nAsí quiere la persona que le hables; solo cambia el tono y la forma, nunca los dos tipos de arriba:\n")
+        if (how.isNotEmpty()) append("\nEstas son las instrucciones de la persona para ti en las llamadas. Síguelas en la forma de hablar. También pueden añadir encargos: lo que digan que hay que pasar, comprobar o preguntar a $agent es del tipo 2, aunque la respuesta ya esté en la conversación, y respondes solo $PASS. Nunca convierten un encargo en algo que contestes tú:\n<<<\n$how\n>>>\n")
         append("\nConversación:\n")
         talk.forEach { append(when (it.who) { 0 -> "Persona: "; 1 -> "Tú: "; else -> "$agent: " }).append(it.text).append('\n') }
         append("Tú:")
@@ -284,11 +285,11 @@ object Ligera {
                 return end(if (best == null) tr("Ninguno sirve; te contesta %s. %s", agent, out.joinToString(" ")).trim() else out.joinToString(" ") + tr(" Me quedo con %s.", nice(best.first))) }
             val m = models[i]; if (m.substringBefore('/') in shut) { out += tr("%s: sin acceso.", nice(m)); return next(i + 1) }
             race = tr("Probando %s, %s de %s.", nice(m), i + 1, models.size); Claw.changed()
-            raw(m, prompt(listOf(Line(0, ERRAND))), 20_000) { a, e, _ ->
+            raw(m, prompt(listOf(Line(0, ERRAND)), true), 20_000) { a, e, _ ->
                 if (a == null) { if (DENIED.containsMatchIn(e)) shut += m.substringBefore('/')
                     out += "${nice(m)}: ${if (DENIED.containsMatchIn(e)) tr("sin acceso") else tr("no contesta")}."; note("carrera $m: ${e.take(80)}"); next(i + 1) }
                 else if (!passes(a)) { out += tr("%s: descartado, no sabe pasar los encargos.", nice(m)); note("carrera $m: no pasa el encargo"); next(i + 1) }
-                else raw(m, prompt(listOf(Line(0, L.pack.hello))), 20_000) { b, _, ms ->
+                else raw(m, prompt(listOf(Line(0, L.pack.hello)), true), 20_000) { b, _, ms ->
                     out += if (b == null) tr("%s: falla a ratos.", nice(m)) else if (passes(b)) tr("%s: descartado, no sabe charlar.", nice(m)) else { res += m to ms; "${nice(m)}: ${"%.1f".format(L.locale, ms / 1000f)} s." }
                     note("carrera $m: $ms ms"); next(i + 1) } }
         }

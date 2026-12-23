@@ -545,9 +545,9 @@ object Claw {
 
     /** Va delante de lo que dices en la llamada, para tu agente. Al leer el historial se quita, por eso no puede llevar corchetes dentro. */
     fun voiceHint(before: String = ""): String {
-        val how = Prefs.style(app).flat()
-        return if (L.talk == "es") "[Llamada de voz: contesta breve y hablado, sin listas, tablas ni enlaces.${if (how.isEmpty()) "" else " Cómo quiero que me hables: $how."}${if (before.isEmpty()) "" else " Lo que sigue es solo contexto de la llamada, no un encargo: $before"}] "
-        else "[Voice call: answer in ${L.pack.english}, short and spoken, no lists, tables or links.${if (how.isEmpty()) "" else " How I want you to talk to me: $how."}${if (before.isEmpty()) "" else " What follows is only context from the call, not a request: $before"}] "
+        val how = Prefs.how(app, agentId).flat()
+        return if (L.talk == "es") "[Llamada de voz: contesta breve y hablado, sin listas, tablas ni enlaces.${if (how.isEmpty()) "" else " Mis instrucciones para estas llamadas: $how."}${if (before.isEmpty()) "" else " Lo que sigue es solo contexto de la llamada, no un encargo: $before"}] "
+        else "[Voice call: answer in ${L.pack.english}, short and spoken, no lists, tables or links.${if (how.isEmpty()) "" else " My instructions for these calls: $how."}${if (before.isEmpty()) "" else " What follows is only context from the call, not a request: $before"}] "
     }
     fun String.flat() = replace('[', '(').replace(']', ')').replace(Regex("\\s+"), " ").trim().trimEnd('.')
     private val HINT = Regex("^\\[(Llamada de voz|Voice call):[^\\]]*\\] ?")
@@ -706,9 +706,16 @@ object Prefs {
     fun skin(c: Context) = p(c).getString("skin", "").orEmpty()
     fun setSkin(c: Context, v: String) = p(c).edit().putString("skin", v).apply()
     const val PET_MIN = 40; const val PET_MAX = 160
-    /** Cómo quieres que te hable, con tus palabras. */
-    fun style(c: Context) = p(c).getString("style", "").orEmpty()
-    fun setStyle(c: Context, v: String) = p(c).edit().putString("style", v.trim().take(600)).apply()
+    /** Instrucciones para las llamadas, con tus palabras y aparte para cada agente: las suyas y las del modelo rápido que habla por él. */
+    fun how(c: Context, id: String) = p(c).getString("how_$id", null) ?: oldStyle(c)
+    fun setHow(c: Context, id: String, v: String) = p(c).edit().putString("how_$id", v.trim().take(HOW_MAX)).apply()
+    fun lightHow(c: Context, id: String) = p(c).getString("lighthow_$id", null) ?: oldStyle(c)
+    fun setLightHow(c: Context, id: String, v: String) = p(c).edit().putString("lighthow_$id", v.trim().take(HOW_MAX)).apply()
+    const val HOW_MAX = 1000
+    /** Antes había un solo texto para todos: se copia a cada agente en cuanto se sabe cuáles hay. */
+    private fun oldStyle(c: Context) = p(c).getString("style", "").orEmpty()
+    fun splitStyle(c: Context, ids: List<String>) { val s = p(c); val old = s.getString("style", null) ?: return
+        s.edit().apply { for (id in ids) for (k in listOf("how_$id", "lighthow_$id")) if (!s.contains(k)) putString(k, old) }.remove("style").apply() }
     /** Mientras no la cambies, la petición va en el idioma de la app. */
     private const val QUICK = "Hazme un resumen del día en tres o cuatro frases."
     fun quick(c: Context) = p(c).getString("quick", null) ?: tr(QUICK)

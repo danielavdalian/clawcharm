@@ -16,6 +16,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 - **Live calls** with your agent that you can interrupt, on earpiece, speaker or headphones. Your agent can call you too.
 - **You choose each step of a call**: who listens, who answers quickly, who does the task and which voice speaks, from what your OpenClaw offers.
 - **Talk directly to your agent** in calls, or keep a fast model in between for small talk.
+- **Call instructions for each agent**, and separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
 - **Create a new agent** in your OpenClaw by describing it, and choose which other agents it may consult. In a chat or a call you can say "ask X".
 - **Set it up in your own words.** Say what to change and review it before it applies.
 - **Your own pet.** Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
