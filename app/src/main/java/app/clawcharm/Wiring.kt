@@ -32,9 +32,11 @@ import app.clawcharm.chat.FastDictation
 import app.clawcharm.chat.VoiceNotes
 import app.clawcharm.lock.Lock
 import app.clawcharm.lock.LockSettings
+import app.clawcharm.lock.Sit
 import app.clawcharm.notices.AgentRequests
 import app.clawcharm.notices.Notif
 import app.clawcharm.notices.Widgets
+import app.clawcharm.notices.domain.MessageNotice
 import app.clawcharm.pairing.Pairing
 import app.clawcharm.pets.adapters.PetService
 import app.clawcharm.pets.adapters.StoredPetShelf
@@ -86,7 +88,12 @@ val agentDesk by lazy { OpenClawAgents(agentBook, models, agentNotes, { conversa
 val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSettings, consults, conversation) }
 
 // ---- Conversación ----
-val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell).also { it.watcher = watcher } }
+val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
+/** Un mensaje de tu agente con la app fuera de la vista: el aviso lleva su texto, salvo que el chat pida la huella. */
+private fun arrived(text: String, mine: Boolean) {
+    if (!MessageNotice.wanted(linkSettings.alerts(), Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
+    Notif.message(app, text, MessageNotice.showsText(chatAsksLock = Sit.CHAT.key !in lockSettings.off()))
+}
 val voiceNotes by lazy { VoiceNotes(conversation, voices, timer) }
 
 // ---- Llamadas ----
