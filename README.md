@@ -4,6 +4,12 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 
 ![Clawcharm](docs/screenshots/clawcharm.png)
 
+<p align="center">
+  <img src="docs/screenshots/5-floating-pet.png" align="middle" width="228" alt="The pet floating over the calculator app">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/7-widget.png" align="middle" width="440" alt="Home screen widget showing the pet, its state and the Write, Call and Summary buttons">
+</p>
+
 ## What it does
 
 - **Floating pet.** Tap to chat, hold to send a voice message, drag to move. Its six states show what your agent is doing.
