@@ -8,4 +8,9 @@ class LockSettings(private val s: Store) {
     /** Cada cuántos segundos se vuelve a pedir en las demás. */
     fun after() = s.number("lockafter", 0)
     fun set(off: Set<String>, after: Int) = s.put("lockoff" to off, "lockafter" to after)
+    /** Abrir el chat pide la huella. */
+    fun chatAsks() = Sit.CHAT.key !in off()
+    /** Los avisos enseñan el mensaje aunque el chat pida la huella. */
+    fun noticeText() = s.yes("noticetext")
+    fun setNoticeText(v: Boolean) = s.put("noticetext" to v)
 }

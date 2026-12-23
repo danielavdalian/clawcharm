@@ -13,7 +13,9 @@ import app.clawcharm.chatSettings
 import app.clawcharm.consults
 import app.clawcharm.conversation
 import app.clawcharm.linkSettings
+import app.clawcharm.lock.Gate
 import app.clawcharm.lock.LockRows
+import app.clawcharm.lockSettings
 import app.clawcharm.notices.Widgets
 import app.clawcharm.petLook
 import app.clawcharm.petSettings
@@ -65,6 +67,9 @@ class SettingsRows(private val a: MainActivity) {
         a.item(tr("Desconectar este móvil"), icon = R.drawable.i_unlink) { forget() })
     private var asking = false
     fun alerts(home: Boolean) = r.switch(tr("Mi agente puede avisarme y llamarme"), if (home) tr("Puede avisarte o llamarte cuando tenga algo que decirte.") else "", if (home) 0 else R.drawable.i_bell, { linkSettings.alerts() }) { linkSettings.setAlerts(it); OpenClaw.tidy(); PetService.sync(a); a.refresh() }
+    /** Encenderlo destapa lo que guarda la huella, así que la pide. Si el chat no la pide, el texto ya se ve y la fila sobra. */
+    fun noticeText() = r.onlyIf({ lockSettings.chatAsks() }, r.switch(tr("Mostrar el mensaje en los avisos"), tr("Se podrá leer sin poner la huella."), R.drawable.i_chat, { lockSettings.noticeText() }) { on ->
+        if (!on) lockSettings.setNoticeText(false) else Gate.open(a, tr("Mostrar el mensaje en los avisos"), ok = { lockSettings.setNoticeText(true); r.refresh() }, no = {}) })
 
     fun widgetRows(): Array<View> = arrayOf(
         r.switch(tr("Mostrar el texto de la respuesta en el widget"), icon = R.drawable.i_chat, now = { petLook.widgetText() }) { petLook.setWidgetText(it); Widgets.refresh(a) },
