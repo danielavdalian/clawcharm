@@ -156,7 +156,7 @@ class ChatActivity : Activity() {
         if (e != null) { android.widget.Toast.makeText(this, e, android.widget.Toast.LENGTH_LONG).show(); startActivity(MainActivity.intent(this)); finish(); return }
         unlocked = true; panel.visibility = View.VISIBLE
         panel.translationY = dp(60).toFloat(); panel.alpha = 0f; panel.animate().translationY(0f).alpha(1f).setDuration(180).start()
-        Screens.chat = true; Notif.cancelMessage(applicationContext); Changes.listen(onClaw)
+        Screens.chat = true; Notif.cancelMessage(applicationContext, conversation.key); Changes.listen(onClaw)
     }
 
     /** Al salir o bloquear el móvil se cierra, y volver pasa otra vez por la huella, si toca. */

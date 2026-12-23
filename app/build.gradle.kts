@@ -27,4 +27,6 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     implementation("com.google.android.material:material:1.13.0")
     testImplementation("junit:junit:4.13.2")
+    // El JSON de Android está vacío en las pruebas del ordenador: este es el de verdad.
+    testImplementation("org.json:json:20240303")
 }

@@ -89,10 +89,11 @@ val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSetti
 
 // ---- Conversación ----
 val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
-/** Un mensaje de tu agente con la app fuera de la vista: el aviso lleva su texto, salvo que el chat pida la huella. */
-private fun arrived(text: String, mine: Boolean) {
-    if (!MessageNotice.wanted(linkSettings.alerts(), Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
-    Notif.message(app, text, MessageNotice.showsText(chatAsksLock = Sit.CHAT.key !in lockSettings.off()))
+/** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella, y dice de dónde es si no es de este chat. */
+private fun arrived(from: String, text: String, mine: Boolean) {
+    val here = from == conversation.key
+    if (!MessageNotice.wanted(linkSettings.alerts(), here, Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
+    Notif.message(app, from, if (here) "" else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(chatAsksLock = Sit.CHAT.key !in lockSettings.off()))
 }
 val voiceNotes by lazy { VoiceNotes(conversation, voices, timer) }
 
