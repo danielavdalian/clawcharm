@@ -52,9 +52,14 @@ class ChatActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var sendBtn: android.widget.ImageButton
+    private lateinit var sizeBtn: android.widget.ImageButton
     private val rows = mutableListOf<Msg>()
     private var unlocked = false
     private var asking = false
+    /** Hay que sacar el teclado en cuanto la ventana pueda recibirlo. */
+    private var typing = false
+    /** A toda la pantalla, en vez de los dos tercios de siempre. */
+    private var full = false
     private val onClaw: () -> Unit = { render() }
 
     override fun onCreate(b: Bundle?) {
@@ -76,7 +81,8 @@ class ChatActivity : Activity() {
         input = EditText(this).apply {
             hint = tr("Escribe a tu agente"); textSize = 16f; setTextColor(getColor(R.color.on)); setHintTextColor(getColor(R.color.onv))
             background = round(R.color.highest, 28); setPadding(dp(20), dp(14), dp(20), dp(14)); minHeight = dp(56); maxLines = 4
-            inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+            // «Raw»: el teclado sigue ofreciendo enviar, pero el campo parte las líneas y crece hasta maxLines. Con inputType a secas se quedaría en una.
+            setRawInputType(EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES)
             imeOptions = EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { submit(); true } else false }
         }
@@ -87,19 +93,23 @@ class ChatActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         // La cabecera se arrastra: hacia arriba abre la app entera; hacia abajo cierra el chat.
-        val grip = View(this).apply { background = round(R.color.outline, 2); layoutParams = LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL } }
-        val top = Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), 0); addView(grip); addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }) }
+        val grip = View(this).apply { background = round(R.color.outline, 2) }
+        sizeBtn = iconButton(R.drawable.i_full, tr("Ampliar el chat")) { resize(!full) }
+        // Ampliar va junto al asa: en la fila del nombre ya no cabe otro botón.
+        val bar = FrameLayout(this).apply { addView(grip, FrameLayout.LayoutParams(dp(32), dp(4), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(10) }); addView(sizeBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END)) }
+        val top = Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0); addView(bar); addView(head, LinearLayout.LayoutParams(MATCH, WRAP)) }
         val col = column(top, scroll.also { it.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f) }, chips,
-            row(input.weight(), sendBtn, gap = 8), gap = 12)
+            row(input.weight(), sendBtn, gap = 8).apply { gravity = Gravity.BOTTOM }, gap = 12)
         for (v in listOf(scroll, chips, col.getChildAt(3))) (v.layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(16); marginEnd = dp(16) }
         col.setPadding(0, 0, 0, dp(14)); col.isClickable = true
-        col.background = round(R.color.container, 28, br = false, bl = false, small = 0)
-        panel = col
+        panel = col; shape()
+        // Al salir el teclado o crecer el campo queda menos sitio: el último mensaje sigue a la vista.
+        scroll.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> val was = ob - ot; if (b - t < was && scroll.scrollY + was >= list.height) scroll.post { scroll.scrollTo(0, list.height) } }
         val root = object : FrameLayout(this) {
             override fun onMeasure(w: Int, h: Int) {
-                // Con el teclado abierto ocupa todo el hueco; si no, dos tercios.
-                val full = MeasureSpec.getSize(h); val screen = resources.displayMetrics.heightPixels
-                (panel.layoutParams as LayoutParams).height = if (full < screen * .8f) full - paddingTop else (full * .66f).toInt()
+                // Ampliado o con el teclado abierto ocupa todo el hueco; si no, dos tercios.
+                val room = MeasureSpec.getSize(h); val screen = resources.displayMetrics.heightPixels
+                (panel.layoutParams as LayoutParams).height = if (full || room < screen * .8f) room - paddingTop - paddingBottom else (room * .66f).toInt()
                 super.onMeasure(w, h)
             }
         }
@@ -109,6 +119,22 @@ class ChatActivity : Activity() {
         panel.visibility = View.INVISIBLE
         setContentView(root)
     }
+
+    /** Las esquinas de arriba solo se redondean cuando se ve algo detrás. */
+    private fun shape() { panel.background = if (full) round(R.color.container, 0, small = 0) else round(R.color.container, 28, br = false, bl = false, small = 0) }
+    /** Amplía el chat a toda la pantalla, o lo devuelve a su tamaño. Recoge el teclado: con él abierto no se notaría la diferencia. */
+    private fun resize(v: Boolean) {
+        full = v; shape(); keys().hideSoftInputFromWindow(input.windowToken, 0)
+        val s = if (v) tr("Reducir el chat") else tr("Ampliar el chat")
+        sizeBtn.contentDescription = s; sizeBtn.tooltipText = s; sizeBtn.setImageResource(if (v) R.drawable.i_unfull else R.drawable.i_full)
+        panel.requestLayout()
+    }
+
+    private fun keys() = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+    /** Listo para escribir. Tras la huella la ventana tarda un momento en volver a tener el foco, y antes el teclado no sale. */
+    private fun type() { input.requestFocus(); typing = true; if (hasWindowFocus()) showKeys() }
+    private fun showKeys() { if (typing) { typing = false; input.post { keys().showSoftInput(input, 0) } } }
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) showKeys() }
 
     private fun whole() {
         startActivity(MainActivity.intent(this), android.app.ActivityOptions.makeCustomAnimation(this, R.anim.up, 0).toBundle()); finish() }
@@ -157,6 +183,7 @@ class ChatActivity : Activity() {
         unlocked = true; panel.visibility = View.VISIBLE
         panel.translationY = dp(60).toFloat(); panel.alpha = 0f; panel.animate().translationY(0f).alpha(1f).setDuration(180).start()
         Screens.chat = true; Notif.cancelMessage(applicationContext, conversation.key); Changes.listen(onClaw)
+        type()
     }
 
     /** Al salir o bloquear el móvil se cierra, y volver pasa otra vez por la huella, si toca. */
@@ -191,7 +218,8 @@ class ChatActivity : Activity() {
         var grew = before != rows.size
         rows.forEachIndexed { i, m -> val tv = list.getChildAt(i) as TextView
             if (tv.tag != m.text) { tv.tag = m.text; tv.text = pretty(m.text); if (i == rows.size - 1) grew = true } }
-        if (grew) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        // Sin fullScroll: ese, además de bajar, le quita el foco al campo de texto.
+        if (grew) scroll.post { scroll.smoothScrollTo(0, list.height) }
     }
 
     /** Negritas, código y enlaces; el resto del formato se queda como texto. */
