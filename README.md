@@ -10,6 +10,8 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
   <img src="docs/screenshots/7-widget.png" align="middle" width="440" alt="Home screen widget showing the pet, its state and the Write, Call and Summary buttons">
 </p>
 
+> **Note:** Clawcharm gets agent names from your OpenClaw. The screenshots say "Bruno" because that is the name of my agent; you will see the name of yours.
+
 ## What it does
 
 - **Floating pet.** Tap to chat, hold to send a voice message, drag to move. Its six states show what your agent is doing.
