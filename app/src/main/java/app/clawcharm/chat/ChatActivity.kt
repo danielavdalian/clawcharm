@@ -52,7 +52,6 @@ class ChatActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var sendBtn: android.widget.ImageButton
-    private lateinit var sizeBtn: android.widget.ImageButton
     private val rows = mutableListOf<Msg>()
     private var unlocked = false
     private var asking = false
@@ -92,12 +91,9 @@ class ChatActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
-        // La cabecera se arrastra: hacia arriba abre la app entera; hacia abajo cierra el chat.
-        val grip = View(this).apply { background = round(R.color.outline, 2) }
-        sizeBtn = iconButton(R.drawable.i_full, tr("Ampliar el chat")) { resize(!full) }
-        // Ampliar va junto al asa: en la fila del nombre ya no cabe otro botón.
-        val bar = FrameLayout(this).apply { addView(grip, FrameLayout.LayoutParams(dp(32), dp(4), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(10) }); addView(sizeBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END)) }
-        val top = Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0); addView(bar); addView(head, LinearLayout.LayoutParams(MATCH, WRAP)) }
+        // La cabecera se arrastra: hacia arriba amplía el chat; hacia abajo lo devuelve a su tamaño o, si ya lo tenía, lo cierra.
+        val grip = View(this).apply { background = round(R.color.outline, 2); layoutParams = LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL } }
+        val top = Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), 0); addView(grip); addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }) }
         val col = column(top, scroll.also { it.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f) }, chips,
             row(input.weight(), sendBtn, gap = 8).apply { gravity = Gravity.BOTTOM }, gap = 12)
         for (v in listOf(scroll, chips, col.getChildAt(3))) (v.layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(16); marginEnd = dp(16) }
@@ -122,12 +118,17 @@ class ChatActivity : Activity() {
 
     /** Las esquinas de arriba solo se redondean cuando se ve algo detrás. */
     private fun shape() { panel.background = if (full) round(R.color.container, 0, small = 0) else round(R.color.container, 28, br = false, bl = false, small = 0) }
-    /** Amplía el chat a toda la pantalla, o lo devuelve a su tamaño. Recoge el teclado: con él abierto no se notaría la diferencia. */
+    /** Amplía el chat a toda la pantalla, o lo devuelve a su tamaño, desde donde lo ha dejado el dedo. Recoge el teclado: con él abierto no se notaría la diferencia. */
     private fun resize(v: Boolean) {
-        full = v; shape(); keys().hideSoftInputFromWindow(input.windowToken, 0)
-        val s = if (v) tr("Reducir el chat") else tr("Ampliar el chat")
-        sizeBtn.contentDescription = s; sizeBtn.tooltipText = s; sizeBtn.setImageResource(if (v) R.drawable.i_unfull else R.drawable.i_full)
-        panel.requestLayout()
+        val from = panel.top + panel.translationY
+        full = v; shape(); keys().hideSoftInputFromWindow(input.windowToken, 0); panel.requestLayout()
+        panel.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                panel.viewTreeObserver.removeOnPreDrawListener(this)
+                // Nunca por encima de su sitio: se vería un hueco debajo.
+                panel.translationY = (from - panel.top).coerceAtLeast(0f); panel.animate().translationY(0f).setDuration(180).start(); return true
+            }
+        })
     }
 
     private fun keys() = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -156,8 +157,8 @@ class ChatActivity : Activity() {
                 android.view.MotionEvent.ACTION_MOVE -> panel.translationY = if (d > 0) d else d / 3
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     v.computeCurrentVelocity(1000); val q = v.yVelocity; v.recycle(); speed = null; val up = e.action == android.view.MotionEvent.ACTION_UP
-                    if (up && (d < -dp(56) || d < -slop && q < -dp(500))) whole()
-                    else if (up && (d > dp(110) || d > slop && q > dp(700))) finish()
+                    if (up && !full && (d < -dp(56) || d < -slop && q < -dp(500))) resize(true)
+                    else if (up && (d > dp(110) || d > slop && q > dp(700))) { if (full) resize(false) else finish() }
                     else panel.animate().translationY(0f).setDuration(160).start()
                 }
             }
