@@ -146,7 +146,7 @@ class MainActivity : Activity() {
         section(tr("Conexión"), *set.connection(pairing::editHost, pairing::forget)),
         column(section(tr("General para tus mascotas"), *set.everyPet()), text(tr("Cada mascota puede tener lo suyo: cámbialo en la pestaña Mascota. Lo que no cambies ahí sale de aquí."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
         column(section(tr("Huella, cara o PIN"), *set.lock.all()), text(tr("Protege el acceso a tu agente. Con el móvil bloqueado se pide siempre. El botón Resumen del widget no la pide."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
-        section(tr("Cuando te llama tu agente"), set.alerts(false), item(tr("Explicarle a mi agente cómo llamarme"), icon = R.drawable.i_chat) { teach() },
+        section(tr("Cuando te llama tu agente"), set.alerts(false), set.noticeText(), item(tr("Explicarle a mi agente cómo llamarme"), icon = R.drawable.i_chat) { teach() },
             item(tr("Probar cómo suena su llamada"), icon = R.drawable.i_call) {
                 h.postDelayed({ if (!calls.on) Notif.ring(applicationContext, tr("Es solo una prueba. ¿Me oyes bien?")) }, 8000)
                 toast(tr("Sonará en 8 segundos. Puedes salir o bloquear el móvil.")) }),

@@ -32,7 +32,6 @@ import app.clawcharm.chat.FastDictation
 import app.clawcharm.chat.VoiceNotes
 import app.clawcharm.lock.Lock
 import app.clawcharm.lock.LockSettings
-import app.clawcharm.lock.Sit
 import app.clawcharm.notices.AgentRequests
 import app.clawcharm.notices.Notif
 import app.clawcharm.notices.Widgets
@@ -89,11 +88,11 @@ val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSetti
 
 // ---- Conversación ----
 val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
-/** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella, y dice de dónde es si no es de este chat. */
+/** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de dónde es si no es de este chat. */
 private fun arrived(from: String, text: String, mine: Boolean) {
     val here = from == conversation.key
     if (!MessageNotice.wanted(linkSettings.alerts(), here, Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
-    Notif.message(app, from, if (here) "" else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(chatAsksLock = Sit.CHAT.key !in lockSettings.off()))
+    Notif.message(app, from, if (here) "" else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(lockSettings.chatAsks(), lockSettings.noticeText()))
 }
 val voiceNotes by lazy { VoiceNotes(conversation, voices, timer) }
 

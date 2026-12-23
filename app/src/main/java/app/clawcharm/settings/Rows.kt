@@ -42,10 +42,13 @@ class Rows(val a: MainActivity) {
     var canSwitch: () -> Boolean = { true }
     /** Lo que hay que volver a dibujar además de los valores. */
     var more: () -> Unit = {}
-    fun refresh() { values.forEach { (v, f) -> val s = f(); if (v.text.toString() != s) v.text = s }; checks.forEach { it.refresh() }; more() }
+    fun refresh() { values.forEach { (v, f) -> val s = f(); if (v.text.toString() != s) v.text = s }; checks.forEach { it.refresh() }; sometimes.forEach { (v, f) -> v.visibility = if (f()) View.VISIBLE else View.GONE }; more() }
     val h = Handler(Looper.getMainLooper())
     val values = ArrayList<Pair<TextView, () -> String>>()
     val checks = ArrayList<Check>()
+    /** Filas que solo se ven cuando sirven de algo. */
+    private val sometimes = ArrayList<Pair<View, () -> Boolean>>()
+    fun onlyIf(f: () -> Boolean, v: View): View { sometimes += v to f; v.visibility = if (f()) View.VISIBLE else View.GONE; return v }
 
     fun line(label: String, value: () -> String, icon: Int = 0, tap: () -> Unit): View {
         val v = a.text(value(), 14f); values += v to value; return a.item(label, v, icon, tap = tap)

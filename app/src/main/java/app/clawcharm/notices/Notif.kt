@@ -58,7 +58,7 @@ object Notif {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(activity(c, ChatActivity.intent(c), 10)).build())
     }
     fun cancelMissed(c: Context) = nm(c).cancel(MISSED)
-    /** Un mensaje de tu agente; el último sustituye al anterior de su conversación, [from]. [place]: dónde está, si no es en este chat. Sin [withText], y en la pantalla de bloqueo, solo dice que hay uno nuevo. */
+    /** Un mensaje de tu agente; el último sustituye al anterior de su conversación, [from]. [place]: dónde está, si no es en este chat. Sin [withText] solo dice que hay uno nuevo; en la pantalla de bloqueo también, si Android está puesto para ocultar allí lo privado. */
     fun message(c: Context, from: String, place: String, text: String, withText: Boolean) {
         if (!allowed(c)) return
         val shown = if (withText) text.take(2000) else tr("Nuevo mensaje")

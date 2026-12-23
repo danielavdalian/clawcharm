@@ -39,8 +39,9 @@ class MessageNoticeTest {
         assertFalse(MessageNotice.wanted(alerts = true, here = true, chatOpen = false, appOpen = false, inCall = false, mine = true, petShown = true))
         assertTrue(MessageNotice.wanted(alerts = true, here = true, chatOpen = false, appOpen = false, inCall = false, mine = true, petShown = false))
     }
-    @Test fun `con huella en el chat no enseña el texto`() {
-        assertFalse(MessageNotice.showsText(chatAsksLock = true))
-        assertTrue(MessageNotice.showsText(chatAsksLock = false))
+    @Test fun `con huella en el chat no enseña el texto, salvo que lo elijas`() {
+        assertFalse(MessageNotice.showsText(chatAsksLock = true, chosen = false))
+        assertTrue(MessageNotice.showsText(chatAsksLock = true, chosen = true))
+        assertTrue(MessageNotice.showsText(chatAsksLock = false, chosen = false))
     }
 }

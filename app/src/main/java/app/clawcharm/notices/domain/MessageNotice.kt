@@ -27,6 +27,6 @@ object MessageNotice {
     fun wanted(alerts: Boolean, here: Boolean, chatOpen: Boolean, appOpen: Boolean, inCall: Boolean, mine: Boolean, petShown: Boolean) =
         alerts && (!here || !chatOpen && !appOpen && !inCall && !(mine && petShown))
 
-    /** Si el chat pide la huella, el aviso solo dice que hay un mensaje nuevo. */
-    fun showsText(chatAsksLock: Boolean) = !chatAsksLock
+    /** Si el chat pide la huella, el aviso solo dice que hay un mensaje nuevo, salvo que hayas elegido verlo: [chosen]. */
+    fun showsText(chatAsksLock: Boolean, chosen: Boolean) = chosen || !chatAsksLock
 }
