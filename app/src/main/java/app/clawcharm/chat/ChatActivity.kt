@@ -138,7 +138,18 @@ class ChatActivity : Activity() {
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) showKeys() }
 
     private fun whole() {
-        startActivity(MainActivity.intent(this), android.app.ActivityOptions.makeCustomAnimation(this, R.anim.up, 0).toBundle()); finish() }
+        // Si abrimos el chat desde la app, basta con descubrir la pantalla que ya está detrás.
+        if (!intent.getBooleanExtra(FROM_MAIN, false)) {
+            startActivity(MainActivity.intent(this), android.app.ActivityOptions.makeCustomAnimation(this, R.anim.up, 0).toBundle())
+        }
+        finish()
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        // Android puede reutilizar la ventana del chat al abrirla por otra vía.
+        intent.putExtra(FROM_MAIN, i.getBooleanExtra(FROM_MAIN, false))
+    }
 
     private inner class Grab(c: Context) : LinearLayout(c) {
         private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
@@ -236,7 +247,9 @@ class ChatActivity : Activity() {
     }
 
     companion object {
+        private const val FROM_MAIN = "fromMain"
         /** unlocked: solo desde dentro de la app, cuando se acaba de poner la huella. */
-        fun intent(c: Context, unlocked: Boolean = false) = Intent(c, ChatActivity::class.java).putExtra("unlocked", unlocked).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun intent(c: Context, unlocked: Boolean = false) = Intent(c, ChatActivity::class.java)
+            .putExtra("unlocked", unlocked).putExtra(FROM_MAIN, c is MainActivity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
