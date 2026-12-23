@@ -220,7 +220,7 @@ class Mascota(private val a: MainActivity, private val s: Ajustes) {
         each = a.text("", 14f); hint = a.text("", 14f)
         fun part(title: String, sub: TextView, vararg v: View) = a.column(a.column(a.text(title, 16f, R.color.on, true).apply { isAccessibilityHeading = true }, sub, gap = 2).apply { setPadding(a.dp(4), 0, a.dp(4), 0) }, *v, gap = 8)
         tint = part(tr("Color"), tr("Solo para la langosta."), HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(colors) })
-        edit = a.row(a.tonal(tr("Cambiar imagen")) { choose(null, Prefs.petId(a)) }.weight(), a.tonal(tr("Borrar")) { remove() }.weight(), gap = 8)
+        edit = a.row(a.tonal(tr("Cambiar imagen")) { choose(null, Prefs.petId(a)) }.weight(), a.button(tr("Borrar mascota"), R.color.hang, R.color.onhang, R.drawable.i_trash) { remove() }.weight(), gap = 8)
         val v = a.pane(tr("Mascota"), top,
             part(tr("Tus mascotas"), hint, HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(strip) }),
             a.group(shown.view, a.row(a.text(tr("Nombre"), 16f, R.color.on, true), name.weight(1f, a.dp(48)), a.icon(R.drawable.i_edit, size = 20).apply { setOnClickListener { name.requestFocus() } }, gap = 12).apply { setPadding(a.dp(16), a.dp(4), a.dp(16), a.dp(4)) }),
@@ -281,8 +281,18 @@ class Mascota(private val a: MainActivity, private val s: Ajustes) {
         val at = picked; strip.post { (strip.parent as? HorizontalScrollView)?.let { p -> if (at != null && (at.right > p.scrollX + p.width || at.left < p.scrollX)) p.scrollTo(at.left - a.dp(40), 0) } }
     }
     private fun remove() { val id = Prefs.petId(a); if (id.isEmpty()) return
-        a.dialog(tr("¿Borrar a %s?", Prefs.petName(a))).setMessage(tr("Se borran sus imágenes de este móvil y vuelve la langosta. No se puede deshacer."))
-            .setPositiveButton(tr("Borrar")) { _, _ -> name.clearFocus(); Pets.delete(a, id); name.setText(own()); draw() }.setNegativeButton(tr("Cancelar"), null).show() }
+        name.clearFocus(); leave(); val called = Prefs.petName(a)
+        fun drop() { Pets.delete(a, id); name.setText(own()); draw() }
+        val pics = tr("Se borran sus imágenes de este móvil y vuelve la langosta. No se puede deshacer.")
+        // Si la lleva un agente creado aquí, se pregunta también por él. A los demás ni se les nombra.
+        val l = Agentes.mine().filter { (if (it.id == Claw.agentId) id else Prefs.petFor(a, it.id)) == id }; val who = l.joinToString(", ") { it.name.ifEmpty { it.id } }
+        if (l.isEmpty()) { val lost = Ligera.agents.isEmpty() && Prefs.made(a).any { Prefs.petFor(a, it) == id }
+            a.dialog(tr("¿Borrar a %s?", called)).setMessage(if (lost) pics + "\n\n" + tr("Su agente seguirá en tu OpenClaw: ahora no hay conexión para eliminarlo.") else pics)
+                .setPositiveButton(tr("Borrar")) { _, _ -> drop() }.setNegativeButton(tr("Cancelar"), null).show(); return }
+        val picks = arrayOf(tr("Solo la mascota"), if (l.size == 1) tr("La mascota y su agente") else tr("La mascota y sus agentes"))
+        a.sheet(tr("¿Borrar a %s?", called), pics) { body, close ->
+            body.addView(a.column(a.text(if (l.size == 1) tr("La lleva tu agente %s. ¿Quieres eliminarlo también?", who) else tr("La llevan tus agentes %s. ¿Quieres eliminarlos también?", who), 16f, R.color.on, true), a.text(s.gone(who), 14f),
+                a.button(picks[1], R.color.hang, R.color.onhang, R.drawable.i_trash) { close(); s.deleteAgents(l) { drop() } }, a.tonal(picks[0]) { close(); drop() }, a.tonal(tr("Cancelar")) { close() }, gap = 12), LinearLayout.LayoutParams(MATCH, WRAP)) } }
 
     private var wanted: Mood? = null
     /** A cuál le cambias la imagen; null, es una nueva. */

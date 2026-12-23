@@ -717,6 +717,7 @@ object Prefs {
     fun setPetFor(c: Context, agent: String, v: String) = p(c).edit().putString("petfor_$agent", v).apply()
     fun made(c: Context): Set<String> = p(c).getStringSet("made", null).orEmpty().toSet()
     fun addMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) + id).apply()
+    fun dropMade(c: Context, id: String) = p(c).edit().putStringSet("made", made(c) - id).remove("petfor_$id").remove("how_$id").remove("lighthow_$id").apply()
     /** El color de la langosta. */
     fun skin(c: Context) = p(c).getString("skin", "").orEmpty()
     fun setSkin(c: Context, v: String) = p(c).edit().putString("skin", v).apply()

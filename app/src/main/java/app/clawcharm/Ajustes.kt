@@ -152,8 +152,19 @@ class Ajustes(private val a: MainActivity) {
         if (!free()) return
         val l = listOf("") + Ligera.agents.map { it.id }
         a.choose(tr("Agente"), l.map { id -> if (id.isEmpty()) tr("El principal (ahora, %s)", Ligera.mainName) else tr("Siempre %s", Ligera.agents.first { it.id == id }.name.ifEmpty { id }) }, l.indexOf(Prefs.agent(a)),
-            foot = listOf(tr("Crear un agente nuevo") to { NuevoAgente(a, this).show() })) { Claw.pickAgent(l[it]); redraw() }
+            foot = listOfNotNull(tr("Crear un agente nuevo") to { NuevoAgente(a, this).show() }, if (Agentes.mine().isEmpty()) null else tr("Eliminar un agente") to { pickDelete() })) { Claw.pickAgent(l[it]); redraw() }
     }
+    private fun pickDelete() { val l = Agentes.mine(); a.choose(tr("Eliminar un agente"), l.map { it.name.ifEmpty { it.id } }, -1, tr("Aquí salen los que has creado desde esta app.")) { i -> val g = l[i]; val n = g.name.ifEmpty { g.id }
+        a.dialog(tr("¿Eliminar a %s?", n)).setMessage(gone(n)).setPositiveButton(tr("Eliminar")) { _, _ -> deleteAgents(listOf(g)) {} }.setNegativeButton(tr("Cancelar"), null).show() } }
+    fun gone(n: String) = tr("Se borra de tu OpenClaw con sus conversaciones y su memoria, también fuera de esta app: %s. Sus archivos van a la papelera de ese equipo.", n)
+    /** [then]: solo si se han eliminado todos. */
+    fun deleteAgents(l: List<Ligera.Agent>, then: () -> Unit) { if (!free()) return
+        withOwner(tr("Eliminar un agente")) { end -> a.toast(tr("Eliminando el agente en tu OpenClaw. Puede tardar un poco."))
+            var rest = ""
+            fun next(i: Int) { val g = l.getOrNull(i); if (g == null) { end(); if (!a.isDestroyed) { then(); redraw(); val who = l.joinToString(", ") { it.name.ifEmpty { it.id } }
+                    if (rest.isEmpty()) a.toast(tr("Eliminado: %s", who)) else a.dialog(tr("Eliminado: %s", who)).setMessage(tr("Ya no está en tu OpenClaw, pero no ha podido limpiar todos sus archivos: %s", rest)).setPositiveButton(tr("Entendido"), null).show() }; return }
+                Agentes.delete(g.id) { e, left -> if (left != null) rest = left.take(300); if (e == null) next(i + 1) else { end(); if (!a.isDestroyed) { a.toast(tr("Tu OpenClaw no lo ha eliminado: %s", e)); redraw() } } } }
+            next(0) } }
     /** Se puede cambiar de agente ahora; si no, dice por qué. */
     private fun free(): Boolean { val why = if (Claw.call != null) tr("Espera a que acabe la llamada.") else if (Claw.canPick) return true else if (Ligera.agents.isEmpty()) tr("Aún no he podido preguntar a tu OpenClaw.") else tr("Tu OpenClaw usa una sola conversación para todo, así que no se puede elegir.")
         a.toast(why); return false }

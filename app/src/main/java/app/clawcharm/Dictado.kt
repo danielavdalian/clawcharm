@@ -89,7 +89,7 @@ class Dictado private constructor(private val gw: Gw, private val service: Strin
                 h.post {
                     if (pcm == null || pcm.isEmpty()) return@post done(null)
                     // El silencio del final hace que cierre la última frase.
-                    val sound = Mic.ulaw8k(pcm) + ByteArray(12_000) { 0xff.toByte() }
+                    val sound = Mic.Baja().ulaw(pcm) + ByteArray(12_000) { 0xff.toByte() }
                     Dictado(gw, service, sound) { t -> done(if (t.isNullOrEmpty() && voiced(pcm)) null else t) }.start()
                 }
             }.start()

@@ -90,6 +90,21 @@ object Agentes {
         edit(id, "SOUL.md", { it.replace(word, to) }) { x -> if (x != null) done(x) else next(0) }
     }
 
+    // ---- Eliminar ----
+    /** Los que ha creado esta app y siguen en tu OpenClaw. Los demás no se pueden eliminar desde aquí. */
+    fun mine(): List<Ligera.Agent> { val m = Prefs.made(Claw.context); return Ligera.agents.filter { it.id in m } }
+    /**
+     * OpenClaw lo quita y manda sus archivos a la papelera de su equipo. Si hablabas con él, vuelves al principal.
+     * [done]: el error si sigue ahí, o un aviso si ya no está pero le ha quedado algo por limpiar.
+     */
+    fun delete(id: String, done: (error: String?, left: String?) -> Unit) { val g = Claw.owner
+        fun gone(left: String?) { val c = Claw.context; if (Claw.agentId == id) Claw.pickAgent(""); Prefs.dropMade(c, id); Ligera.load(c, g, Claw.mainKey) { done(null, left) } }
+        g.request("agents.delete", JSONObject().put("agentId", id).put("deleteFiles", true), 180_000) { r, e -> if (r != null) return@request gone(null)
+            val why = e?.message.orEmpty()
+            g.request("agents.list") { l, _ -> val a = l?.optJSONArray("agents")
+                if (a != null && a.length() > 0 && (0 until a.length()).none { a.optJSONObject(it)?.optString("id") == id }) gone(why) else done(why, null) } }
+    }
+
     // ---- Crear ----
     /**
      * Lo crea, le escribe sus instrucciones y le da permiso para consultar.

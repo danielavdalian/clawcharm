@@ -21,6 +21,19 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
+/** Distingue una voz de un ruido. */
+class Tono {
+    private var last = FloatArray(160)
+    private fun half(f: ShortArray) = FloatArray(f.size / 2) { (f[it * 2] + f[it * 2 + 1]) / 2f }
+    fun skip(f: ShortArray) { last = half(f) }
+    /** Una voz se repite entre 75 y 400 veces por segundo; un golpe, un roce o un soplido no. */
+    fun voiced(f: ShortArray): Boolean { val h = half(f); val y = last + h; last = h; val m = y.average().toFloat(); for (i in y.indices) y[i] -= m
+        for (lag in 20..106) { var ab = 0.0; var aa = 0.0; var bb = 0.0
+            for (i in 0 until y.size - lag) { val a = y[i]; val b = y[i + lag]; ab += a * b; aa += a * a; bb += b * b }
+            if (ab > 0.6 * (sqrt(aa * bb) + 1)) return true }
+        return false }
+}
+
 /** Sabe si hay una voz delante del micrófono, sin entender lo que dice. */
 class Vad {
     @Volatile var on = false; private set
@@ -40,6 +53,8 @@ class Vad {
     @Volatile var base = 250.0; private set
     /** El último tramo llega con la fuerza de una voz cercana. */
     @Volatile var near = false; private set
+    /** Más flojo, pero aún puede ser el final de una palabra tuya. */
+    @Volatile var soft = false; private set
     /** Ignorar la tele: además, hay que sonar claramente por encima de lo que hay de fondo, medido en los últimos segundos. */
     @Volatile var strict = false; private set
     private val back = DoubleArray(400); private var backN = 0; private var noise = 0.0; private var measure = 0; private var run = 0
@@ -61,7 +76,7 @@ class Vad {
         var s = 0.0; for (v in f) s += v.toDouble() * v; val rms = sqrt(s / f.size)
         // Un «para» dicho bajito llega unas cinco veces más flojo que una frase normal: tiene que seguir pasando.
         if (strict && !talking) hush(rms)
-        val room = maxOf(250.0, floor * 3); val far = maxOf((you * if (strict) 0.22 else 0.16).coerceAtMost(if (strict) 1400.0 else 900.0), if (strict) (noise * 1.6).coerceAtMost(5000.0) else 0.0); base = maxOf(room, far); near = rms > base && measure == 0
+        val room = maxOf(250.0, floor * 3); val far = maxOf((you * if (strict) 0.22 else 0.16).coerceAtMost(if (strict) 1400.0 else 900.0), if (strict) (noise * 1.6).coerceAtMost(5000.0) else 0.0); base = maxOf(room, far); near = rms > base && measure == 0; soft = near || !strict && rms > maxOf(floor * 4, base * 0.5) && measure == 0
         if (near && !talking) synchronized(heap) { if (heap.size < 1500) heap += rms }
         var limit = base; if (talking) limit = maxOf(maxOf(room * 1.4, echo * 2.5) * boost, far).coerceAtMost(maxOf(1800.0, base))
         val loud = rms > limit && measure == 0
@@ -70,8 +85,8 @@ class Vad {
         level = (level * 0.7f + (rms / 4000).coerceAtMost(1.0).toFloat() * 0.3f)
         bits = (bits shl 1 or (if (loud) 1 else 0)) and 0xfff
         val was = on
-        on = if (on) bits and 0x3ff != 0 else Integer.bitCount(bits) >= 8
-        if (on && loud) lastVoice = SystemClock.elapsedRealtime()
+        on = if (on) bits and 0x3ff != 0 || soft && !talking && SystemClock.elapsedRealtime() - lastVoice < 200 else Integer.bitCount(bits) >= 8
+        if (on && (loud || soft && !talking)) lastVoice = SystemClock.elapsedRealtime()
         return on != was
     }
 }
@@ -87,16 +102,19 @@ class Puerta {
     var shut = 0; private set
     private val levels = ArrayList<Int>()
     fun forget() { bits = 0; hang = 0; before.clear() }
-    fun pass(f: ShortArray, near: Boolean): List<ShortArray> {
+    val open get() = hang > 0
+    fun pass(f: ShortArray, near: Boolean, soft: Boolean): List<ShortArray> {
         bits = (bits shl 1 or (if (near) 1 else 0)) and 0xfff
         val was = hang > 0
-        if (Integer.bitCount(bits) >= 7) hang = 12 else if (hang > 0) hang--
-        if (hang > 0) { if (was) return listOf(f); val l = before.toList() + f; before.clear(); return l }
+        if (Integer.bitCount(bits) >= 7) hang = 20 else if (hang > 0 && !soft) hang--
+        if (hang > 0) { if (was) return listOf(if (hang <= 5) fade(f, hang) else f); val l = before.toList() + f; before.clear(); return l }
         // Se guarda lo último para no comerse tu primera sílaba.
         before.addLast(f); if (before.size > 20) before.removeFirst()
         if (shut++ % 10 == 0 && levels.size < 9000) { var s = 0.0; for (v in f) s += v.toDouble() * v; levels += sqrt(s / f.size).toInt() }
         return listOf(ShortArray(f.size))
     }
+    /** Se apaga poco a poco: un corte en seco suena a golpe y a veces se transcribe como una palabra. */
+    private fun fade(f: ShortArray, left: Int) = ShortArray(f.size) { (f[it] * (left - it / f.size.toFloat()) / 5f).toInt().toShort() }
     fun numbers() = levels.sorted().let { if (it.isEmpty()) "tapado 0 s" else "tapado ${shut / 50} s, a ${it[it.size / 2]} y ${it[it.size * 9 / 10]}" }
 }
 
@@ -125,13 +143,19 @@ class Mic(private val each: (ShortArray) -> Unit, private val broken: () -> Unit
     companion object {
         const val RATE = 16000
         const val FRAME = 320 // 20 ms
-        /** Dos tramas de 16 kHz a la mitad de velocidad y en μ-law, que es lo que pide OpenClaw. */
-        fun ulaw8k(f: ShortArray): ByteArray = ByteArray(f.size / 2) {
-            val i = it * 2; val a = if (i > 0) f[i - 1].toInt() else f[0].toInt(); val b = if (i + 1 < f.size) f[i + 1].toInt() else f[i].toInt()
-            var s = (a + 2 * f[i] + b) / 4; val sign = if (s < 0) { s = -s; 0x80 } else 0
+        private const val TAPS = 47
+        /** Filtro que deja la voz entera hasta 3,6 kHz y quita lo que, al bajar a 8 kHz, se colaría como un siseo encima. */
+        private val LOW = DoubleArray(TAPS) { val k = it - TAPS / 2; val x = 2 * 3700.0 / RATE; (if (k == 0) x else kotlin.math.sin(Math.PI * x * k) / (Math.PI * k)) * (0.54 - 0.46 * kotlin.math.cos(2 * Math.PI * it / (TAPS - 1))) }.let { l -> val s = l.sum(); DoubleArray(TAPS) { l[it] / s } }
+    }
+    /** De 16 kHz a la mitad de velocidad y en μ-law, que es lo que pide OpenClaw. Recuerda el final de cada tramo para que no se note la unión. */
+    class Baja {
+        private var tail = ShortArray(TAPS - 1)
+        fun ulaw(f: ShortArray): ByteArray { val x = tail + f; tail = x.copyOfRange(x.size - tail.size, x.size); return ByteArray(f.size / 2) {
+            var y = 0.0; val i = it * 2 + 1; for (k in 0 until TAPS) y += LOW[k] * x[i + k]
+            var s = y.toInt().coerceIn(-32767, 32767); val sign = if (s < 0) { s = -s; 0x80 } else 0
             s = minOf(s, 32635) + 0x84; var e = 7; var m = 0x4000
             while (e > 0 && s and m == 0) { e--; m = m shr 1 }
-            (sign or (e shl 4) or ((s shr (e + 3)) and 0x0f)).inv().toByte() }
+            (sign or (e shl 4) or ((s shr (e + 3)) and 0x0f)).inv().toByte() } }
     }
 }
 

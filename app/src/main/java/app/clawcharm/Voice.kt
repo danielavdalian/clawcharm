@@ -47,7 +47,7 @@ object Voice {
     // ---- Ciclo ----
     fun start(ctx: Context, call: Call) {
         app = ctx.applicationContext; c = call; gen++; hinted = false; handed = false; told = false; times = Tiempos(); local = false; sttFails = 0; speakVia = "talk.speak"; tune = 0; langOk = true; heardVoice = false
-        voices = 0; vad = Vad().also { it.strict(Prefs.hush(app), 50) }; door = Puerta(); measuring = false; known = Prefs.loud(app); doorAt = now + 15_000; loudYet = false; cuts = IntArray(3); falseCuts.clear(); lately.clear(); softAt = -9999L; everHeard = false; tailLag = 500; skip.clear(); backlog.clear(); pipe.clear(); clearTurn(); usedRaw = emptyList(); rawSeen = emptyList(); segEcho = false
+        voices = 0; heardFor.fill(0); passedAt = now; down = Mic.Baja(); dots = false; vad = Vad().also { it.strict(Prefs.hush(app), 50) }; door = Puerta(); tone = Tono(); measuring = false; known = Prefs.loud(app); doorAt = now + 15_000; loudYet = false; cuts = IntArray(3); falseCuts.clear(); lately.clear(); softAt = -9999L; everHeard = false; tailLag = 500; skip.clear(); backlog.clear(); pipe.clear(); clearTurn(); usedRaw = emptyList(); rawSeen = emptyList(); segEcho = false
         if (BuildConfig.PRUEBA) Prueba.init(app)
         resetSpeech(); route = Route(app) { vad.forget(); door.forget(); falseCuts.clear(); Claw.changed() }.also { it.open() }; focus(true)
         val g = gen; h.postDelayed({ if (g == gen && c?.ready == false) Claw.endCall(tr("No he podido hablar con tu OpenClaw. %s", gw.reason).trim()) }, 25_000)
@@ -103,6 +103,7 @@ object Voice {
     /** Para que la pantalla enseñe que te está oyendo. */
     @Volatile var level = 0f; private set
     @Volatile private var talking = false
+    private var down = Mic.Baja()
     private val batch = java.io.ByteArrayOutputStream()
     private val backlog = ArrayDeque<String>()
     private val pipe = LinkedBlockingDeque<ShortArray>(200) // 4 s de margen si el reconocedor tarda en abrir
@@ -118,14 +119,15 @@ object Voice {
         if (vad.feed(f, talking)) { val on = vad.on; h.post { voice(on) } }
         level = vad.level
         if (vad.on && !talking) loudYet = true
-        val pass = door.pass(f, vad.near)
+        val pass = door.pass(f, vad.near, vad.soft)
+        if (door.open) passedAt = now; if (vad.soft && tone.voiced(f)) heardAdd() else tone.skip(f)
         // Si nunca te ha notado, no se sabe si hablas flojo: pasa todo hasta que te oiga una vez.
         if (talking) doorAt += 20 // mientras habla ella no se espera que digas nada
         for (x in if (loudYet || vad.strict || known && now < doorAt) pass else listOf(f)) send(x)
     }
     private fun send(f: ShortArray) {
         if (local) { while (!pipe.offer(f)) pipe.poll() ; return }
-        synchronized(batch) { batch.write(Mic.ulaw8k(f)); if (batch.size() < 640) return
+        synchronized(batch) { batch.write(down.ulaw(f)); if (batch.size() < 640) return
             val s = Base64.encodeToString(batch.toByteArray(), Base64.NO_WRAP); batch.reset(); h.post { append(s) } }
     }
     private fun append(s: String) {
@@ -150,7 +152,7 @@ object Voice {
         val ears = Claw.ears() ?: run { goLocal(tr("Te escucha el móvil.")); return }
         opening = true; val g = gen
         val p = JSONObject().put("mode", "transcription").put("transport", "gateway-relay").put("brain", "none").put("provider", ears)
-        val hinted = L.chosen && langOk; if (hinted) p.put("language", L.talk)
+        val hinted = langOk; if (hinted) p.put("language", L.talk)
         gw.request("talk.session.create", p, 15_000) { r, e ->
             opening = false
             val id = r?.optString("sessionId").orEmpty()
@@ -205,6 +207,7 @@ object Voice {
         val call = c ?: return
         val raw = Words.split(text); if (raw.isNotEmpty() && !everHeard) { everHeard = true; log("primera transcripcion") }
         if (raw.isNotEmpty()) deafNoMore()
+        if (raw.isNotEmpty() && ghost(raw.size, raw.sumOf { it.length })) { log("fantasma: ${raw.size} palabras, tono ${heardMs()} ms, hace ${now - passedAt} ms"); if (final) { rawSeen = emptyList(); usedRaw = emptyList(); segEcho = false }; return }
         if (call.muted || !call.ready || measuring) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
         if (call.phase == Mood.TALK || now - spokeAt < 1500) segEcho = true
         val changed = raw != rawSeen; rawSeen = raw
@@ -225,8 +228,20 @@ object Voice {
         if (changed || final) { if (part != t) textAt = now }
         if (final) { val lag = (textAt - vad.lastVoice).coerceIn(0, 3000); tailLag = maxOf(tailLag * 7 / 10, lag); said = "$said $t".trim(); part = "" } else part = t
         call.caption = tr("Tú: %s", turnText()); Claw.changed()
+        if (t.any { it in ".?!" }) dots = true
         h.removeCallbacks(turn); h.postDelayed(turn, 40)
     }
+
+    /** Cuánta voz con tono ha oído el micrófono en los últimos ocho segundos y cuándo se mandó la última. */
+    private var tone = Tono()
+    private val heardIn = LongArray(8); private val heardFor = IntArray(8); @Volatile private var passedAt = 0L
+    private fun heardAdd() { val s = now / 1000; val i = (s % 8).toInt(); if (heardIn[i] != s) { heardIn[i] = s; heardFor[i] = 0 }; heardFor[i] += 20 }
+    private fun heardMs(): Int { val s = now / 1000; return heardIn.indices.sumOf { if (s - heardIn[it] < 8) heardFor[it] else 0 } }
+    /** Texto sin voz que lo explique: quien transcribe a veces se inventa frases con el silencio, la tele o un golpe. */
+    private fun ghost(words: Int, letters: Int) = !local && loudYet && turnText().isEmpty() && usedRaw.isEmpty() && (now - passedAt > 5000 || heardMs() < minOf(maxOf(words * 60, letters * 12), 1200))
+    /** La frase va por la mitad: acaba en puntos suspensivos o sin punto, y quien transcribe sí los pone. */
+    private var dots = false
+    private fun halfway(): Boolean { val t = turnText(); return (dots || Claw.ears() == "elevenlabs") && !local && t.last() !in ".?!»\")" && !Words.isStop(t) || t.endsWith("-") || t.endsWith("...") || t.endsWith("…") }
 
     /** Has terminado cuando callas y el texto ya no cambia. Si hay ruido de fondo, manda el texto. */
     private val turn = object : Runnable { override fun run() {
@@ -237,7 +252,7 @@ object Voice {
         // El móvil suele dar la última palabra solo al cerrar la frase: con la frase abierta no se envía, para no mandar una orden a medias.
         // Ha habido voz después del último texto: falta por llegar lo que acabas de decir.
         val owed = local && part.isEmpty() && still > quiet + 300 && quiet in 600..1500
-        val done = if (owed) false else if (local && part.isNotEmpty()) still >= 3000 else if (vad.lastVoice < turnAt - 3000) still >= (if (part.isEmpty()) 700 else 1300) else if (part.isEmpty()) quiet >= 600 && still >= 60 || still >= 1500 else quiet >= (tailLag + 200).coerceIn(700, 2200) && still >= 300 && voices == 0 || still >= 2500
+        val done = if (owed || halfway() && quiet < 1700 && still < 3000) false else if (local && part.isNotEmpty()) still >= 3000 else if (vad.lastVoice < turnAt - 3000) still >= (if (part.isEmpty()) 700 else 1300) else if (part.isEmpty()) quiet >= 600 && still >= 60 || still >= (if (quiet < 300 && !vad.strict) 2200 else 1500) else quiet >= (tailLag + 200).coerceIn(700, 2200) && still >= 300 && voices == 0 || still >= 2500
         if (done) commit() else h.postDelayed(this, 40)
     } }
     private fun commit() {
@@ -361,6 +376,7 @@ object Voice {
     private var feedRun: String? = null
     private var spokenLen = 0
     private var spokenHead = ""
+    private var already = ""                    // todo lo dicho en esta respuesta, solo letras y números
     private var runDone = false
     private var speaker: Speaker? = null; private var speakerRate = 0
     private var player: MediaPlayer? = null
@@ -375,16 +391,18 @@ object Voice {
         speech++; clips.clear(); texts.clear(); asking = false; speaker?.kill(); speaker = null; player?.let { runCatching { it.stop() }; it.release() }; player = null
         if (sounding) spokeAt = now; sounding = false; talking = false; softPaused = false; h.removeCallbacks(doubt)
     }
-    private fun resetSpeech() { dropAudio(); sureVoice = false; feedRun = null; spokenLen = 0; spokenHead = ""; runDone = false; feedStarted = false }
+    private fun resetSpeech() { dropAudio(); sureVoice = false; feedRun = null; spokenLen = 0; spokenHead = ""; already = ""; runDone = false; feedStarted = false }
 
     private fun feed(run: String, text: String, done: Boolean) {
-        if (run != feedRun) { feedRun = run; spokenLen = 0; spokenHead = ""; feedStarted = sounding }
-        if (text.isNotEmpty() && !text.startsWith(spokenHead)) spokenLen = 0 // el agente ha empezado otro párrafo
+        if (run != feedRun) { feedRun = run; spokenLen = 0; spokenHead = ""; already = ""; feedStarted = sounding }
+        if (text.isNotEmpty() && !text.startsWith(spokenHead)) {
+            // Otro párrafo, o el mismo texto montado de otra forma: pasa cuando usa una herramienta a mitad de respuesta. Lo ya dicho no se repite.
+            val n = Said.end(text, already, done) ?: return; spokenLen = n; spokenHead = text.take(n) }
         runDone = done
-        if (held) { spokenLen = text.length; spokenHead = text; return } // estás hablando tú: esto ya no se dice
+        if (held) { already = Said.join(already, text.substring(spokenLen)); spokenLen = text.length; spokenHead = text; return } // estás hablando tú: esto ya no se dice
         while (spokenLen < text.length) {
             val n = Speakable.cut(text, spokenLen, done, first = if (spokenLen == 0) (synth / 65).toInt().coerceIn(12, 60) else 0); if (n <= spokenLen) break
-            val s = Speakable.clean(text.substring(spokenLen, n)); spokenLen = n
+            val s = Speakable.clean(text.substring(spokenLen, n)); already = Said.join(already, text.substring(spokenLen, n)); spokenLen = n
             if (s.any { it.isLetterOrDigit() }) texts += s
         }
         spokenHead = text.take(spokenLen)
@@ -649,6 +667,24 @@ object Words {
         return if (rest.size < 2 && !(sure && rest.isNotEmpty()) && rest.none { norm(it) in L.pack.stop }) emptyList() else rest
     }
     fun isStop(t: String): Boolean { val w = split(t).map(::norm); return w.size in 1..5 && w.any { it in L.pack.stop } && w.all { it in L.pack.stop || it in L.pack.soft } }
+}
+
+/** Qué parte de una respuesta ya se ha dicho, aunque llegue montada de otra manera. */
+object Said {
+    fun join(a: String, t: String) = a + Words.norm(t)
+    /** Desde dónde seguir en [t], o null si aún hay poco texto para saberlo. */
+    fun end(t: String, said: String, done: Boolean): Int? {
+        val at = ArrayList<Int>(); val b = StringBuilder()
+        t.forEachIndexed { i, c -> for (x in Words.norm(c.toString())) { b.append(x); at += i + 1 } }
+        val n = b.toString(); if (said.isEmpty() || n.isEmpty()) return 0
+        if (n.length < MIN) return if (!done) null else if (said.endsWith(n)) t.length else 0
+        if (n in said) return t.length
+        // Lo último dicho está dentro: se sigue detrás. Si lo de delante no se llegó a decir, ya es pasado.
+        val tail = said.takeLast(60); if (tail.length >= MIN) { val i = n.lastIndexOf(tail); if (i >= 0) return at[i + tail.length - 1] }
+        for (k in minOf(n.length, said.length) downTo MIN) if (said.regionMatches(said.length - k, n, 0, k)) return at[k - 1]
+        return 0
+    }
+    private const val MIN = 12
 }
 
 /** Convierte lo que se lee en lo que se dice. */
