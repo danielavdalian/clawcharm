@@ -149,12 +149,16 @@ class Ajustes(private val a: MainActivity) {
     private fun agentName(): String = Ligera.agents.firstOrNull { it.id == Prefs.agent(a) }?.let { it.name.ifEmpty { it.id } }
         ?: if (Prefs.agent(a).isNotEmpty()) Prefs.agent(a) else tr("El principal (ahora, %s)", Ligera.mainName)
     private fun agent() {
-        if (Claw.call != null) return a.toast(tr("Espera a que acabe la llamada."))
-        if (!Claw.canPick) return a.toast(if (Ligera.agents.isEmpty()) tr("Aún no he podido preguntar a tu OpenClaw.") else tr("Tu OpenClaw usa una sola conversación para todo, así que no se puede elegir."))
+        if (!free()) return
         val l = listOf("") + Ligera.agents.map { it.id }
         a.choose(tr("Agente"), l.map { id -> if (id.isEmpty()) tr("El principal (ahora, %s)", Ligera.mainName) else tr("Siempre %s", Ligera.agents.first { it.id == id }.name.ifEmpty { id }) }, l.indexOf(Prefs.agent(a)),
             foot = listOf(tr("Crear un agente nuevo") to { NuevoAgente(a, this).show() })) { Claw.pickAgent(l[it]); redraw() }
     }
+    /** Se puede cambiar de agente ahora; si no, dice por qué. */
+    private fun free(): Boolean { val why = if (Claw.call != null) tr("Espera a que acabe la llamada.") else if (Claw.canPick) return true else if (Ligera.agents.isEmpty()) tr("Aún no he podido preguntar a tu OpenClaw.") else tr("Tu OpenClaw usa una sola conversación para todo, así que no se puede elegir.")
+        a.toast(why); return false }
+    /** El formulario con esa mascota y su nombre ya puestos. */
+    fun agentWith(pet: String, back: String? = null) { if (free()) NuevoAgente(a, this, Pets.given(a, pet), pet = pet, back = back).show() }
     /** La mascota ha cambiado de nombre: si su agente se creó desde aquí, se ofrece cambiar también el suyo. A los demás no se les toca. */
     fun offerName(n: String) {
         val id = Claw.agentId; val old = Ligera.agentName

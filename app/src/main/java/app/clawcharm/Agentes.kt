@@ -112,9 +112,12 @@ object Agentes {
     }
 }
 
-/** La pantalla para crear un agente contando cómo quieres que sea. */
-class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: String = "", prompt: String = "") {
-    private var model = ""; private var who = Agentes.ALL; private var pet = Prefs.petId(a); private var busy = false
+/**
+ * La pantalla para crear un agente contando cómo quieres que sea. [pet]: la mascota que llevará.
+ * [back]: la que vuelve a ponerse el agente de ahora, si la nueva se ha añadido solo para este.
+ */
+class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: String = "", prompt: String = "", private var pet: String = Prefs.petId(a), private val back: String? = null) {
+    private var model = ""; private var who = Agentes.ALL; private var busy = false
     private val d = Dialog(a, R.style.Whole)
     private val title = a.field(tr("Por ejemplo: Luna"), InputType.TYPE_TEXT_FLAG_CAP_WORDS, R.color.container).apply { setText(name); filters = arrayOf(android.text.InputFilter.LengthFilter(30)) }
     private val text = a.field(tr("Por ejemplo: eres un ayudante sencillo para el día a día. Contestas corto y con buen humor. Si algo es de programación, se lo preguntas a mi agente programador."),
@@ -147,6 +150,7 @@ class NuevoAgente(private val a: MainActivity, private val s: Ajustes, name: Str
                 if (id == null) return@create a.toast(tr("Tu OpenClaw no lo ha creado: %s", e))
                 // Empieza sin instrucciones de llamada, aunque antes hubiera otro con el mismo identificador.
                 Prefs.setHow(a, id, ""); Prefs.setLightHow(a, id, ""); Prefs.addMade(a, id); Prefs.setPetFor(a, id, pet)
+                back?.let { if (it in Pets.all(a)) Pets.use(a, it) }
                 d.dismiss(); if (Claw.call == null) Claw.pickAgent(id); s.redraw()
                 a.dialog(tr("%s ya está en tu OpenClaw", n)).setMessage(when { e != null -> tr("Está creado, pero no he podido terminar de configurarlo: %s", e); blocked -> tr("Ya hablas con él. Para que consulte a otros agentes, antes hay que permitirlo en los ajustes generales de tu OpenClaw (tools.agentToAgent).")
                     who == Agentes.NOBODY -> tr("Ya hablas con él en la app."); else -> tr("Ya hablas con él en la app. En el chat o en una llamada puedes decirle que consulte a otro agente por su nombre.") }).setPositiveButton(tr("Entendido"), null).show() } }

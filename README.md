@@ -2,27 +2,101 @@
 
 An Android pet that floats over your apps and connects to **your own [OpenClaw](https://openclaw.ai) agent**: chat, voice messages and live calls.
 
-![Clawcharm](docs/screenshots/clawcharm.png)
-
 <p align="center">
-  <img src="docs/screenshots/5-floating-pet.png" align="middle" width="228" alt="The pet floating over the calculator app">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/7-widget.png" align="middle" width="440" alt="Home screen widget showing the pet, its state and the Write, Call and Summary buttons">
+  <img src="docs/screenshots/clawcharm.png" width="100%" alt="Home, chat, a live call and the Pet screen">
 </p>
 
-> **Note:** Clawcharm gets agent names from your OpenClaw. The screenshots say "Bruno" because that is the name of my agent; you will see the name of yours.
+> **Note:** Clawcharm gets agent names from your OpenClaw. Some screenshots say "Bruno" because that is the name of my agent; you will see the name of yours. The chat, the call and the ones that say "Nova" show example data.
 
-## What it does
+**Features:** [Floating pet](#floating-pet) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
 
-- **Floating pet.** Tap to chat, hold to send a voice message, drag to move. Its six states show what your agent is doing.
-- **Live calls** with your agent that you can interrupt, on earpiece, speaker or headphones. Your agent can call you too.
-- **You choose each step of a call**: who listens, who answers quickly, who does the task and which voice speaks, from what your OpenClaw offers.
-- **Talk directly to your agent** in calls, or keep a fast model in between for small talk.
-- **Call instructions for each agent**, and separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
-- **Create a new agent** in your OpenClaw by describing it, and choose which other agents it may consult. In a chat or a call you can say "ask X".
-- **Set it up in your own words.** Say what to change and review it before it applies.
-- **Your own pets.** Keep several, each with its own name, and every agent remembers its pet. Upload a PNG (1536 × 1024, 3 × 2 cells of 512 × 512, transparent background).
-- **Two home screen widgets**, fingerprint/face/PIN lock, Material 3, dark mode and six languages (English, Spanish, French, German, Italian, Portuguese).
+**Get started:** [Requirements](#requirements) · [Build](#build) · [Connect](#connect)
+
+## Features
+
+### Floating pet
+
+<p align="center">
+  <img src="docs/screenshots/floating-pet.png" width="85%" alt="The pet over the calculator, the pet during a call and the chat it opens">
+</p>
+
+Your agent lives on top of your other apps.
+
+- **Tap** to chat, **hold** to send a voice message, **drag** to move it.
+- Its six states show what your agent is doing: relaxed, thinking, working, answering, something failed or no connection.
+- Leave the call screen and the pet keeps the call going, with its time and state.
+
+### Live calls
+
+<p align="center">
+  <img src="docs/screenshots/calls.png" width="85%" alt="A question in a call, handed over to the agent, and the checked answer">
+</p>
+
+Talk to your agent as on a phone call, and interrupt it whenever you like.
+
+- Use the earpiece, the speaker or headphones.
+- A fast model keeps the conversation going and hands tasks over to your agent. You can also talk directly to your agent, with nothing in between.
+- Software noise cancellation for when the TV is on.
+- Your agent can call you too.
+
+### You choose each step of a call
+
+<p align="center">
+  <img src="docs/screenshots/call-steps.png" width="62%" alt="The four steps of a call with the model each one uses">
+</p>
+
+The Call screen shows who listens, who answers, who does the task and which voice speaks. Tap a step to change it. The options come from what your OpenClaw has configured.
+
+Each agent has its own **call instructions**, and there are separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
+
+### Your own pets
+
+<p align="center">
+  <img src="docs/screenshots/pets.png" width="85%" alt="The pet picker, the six states of a pet and the lobster with its colours">
+</p>
+
+Start with the lobster, in the colour you like, or add your own pets.
+
+- Keep several, each with its own name. Every agent remembers its pet.
+- One picture for every state is enough. For one per state, upload a 1536 × 1024 PNG with a transparent background: 3 columns and 2 rows of 512 × 512.
+- Change all the pictures, change a single one or delete the pet.
+
+### An agent for each pet
+
+<p align="center">
+  <img src="docs/screenshots/agents.png" width="62%" alt="The Create an agent with this pet button and the form it opens">
+</p>
+
+Tap **Create an agent with this pet**, or accept when the app offers it after you add a new one. The form opens with the pet and its name filled in; describe what the agent is like and what it does, and it is created in your OpenClaw.
+
+- Choose its model and which other agents it may consult. In a chat or a call you can say "ask X".
+- If you rename the pet of an agent created in the app, Clawcharm offers to rename that agent in OpenClaw too. It always asks first.
+
+### Set it up in your own words
+
+<p align="center">
+  <img src="docs/screenshots/own-words.png" width="62%" alt="A request typed in plain words and the changes to review">
+</p>
+
+Say or type what you want to change. You see each change, before and after, and nothing applies until you accept.
+
+### Widgets
+
+<p align="center">
+  <img src="docs/screenshots/widget.png" width="440" alt="Home screen widget with the pet, its state and the Write, Call and Summary buttons">
+</p>
+
+Two sizes for your home screen. The small one shows your pet and its state; the large one adds shortcuts to write, call or ask for a summary of the day.
+
+### Lock and settings
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="31%" alt="Lock, call and widget settings">
+</p>
+
+- Fingerprint, face or PIN: choose what it is asked for and how often.
+- Material 3, light and dark.
+- Six languages: English, Spanish, French, German, Italian and Portuguese.
 
 ## Requirements
 
@@ -44,6 +118,10 @@ The APK is written to `app/build/outputs/apk/release/`.
 - `-Psecure=false` is for testing only: it allows screenshots of protected screens. Do not install it on your everyday phone.
 
 ## Connect
+
+<p align="center">
+  <img src="docs/screenshots/connect.png" width="62%" alt="The connection screen and the approval command">
+</p>
 
 1. Open the app and enter your Gateway's address and its key or password. The key is used once and is not stored.
 2. On the OpenClaw computer, run the `openclaw devices approve …` command the app shows.

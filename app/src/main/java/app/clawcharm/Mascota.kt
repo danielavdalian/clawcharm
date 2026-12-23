@@ -224,6 +224,7 @@ class Mascota(private val a: MainActivity, private val s: Ajustes) {
         val v = a.pane(tr("Mascota"), top,
             part(tr("Tus mascotas"), hint, HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(strip) }),
             a.group(shown.view, a.row(a.text(tr("Nombre"), 16f, R.color.on, true), name.weight(1f, a.dp(48)), a.icon(R.drawable.i_edit, size = 20).apply { setOnClickListener { name.requestFocus() } }, gap = 12).apply { setPadding(a.dp(16), a.dp(4), a.dp(16), a.dp(4)) }),
+            a.tonal(tr("Crear un agente con esta mascota"), R.drawable.i_add) { name.clearFocus(); leave(); s.agentWith(Prefs.petId(a)) },
             a.column(a.row(a.column(a.text(tr("Tamaño"), 16f, R.color.on, true), a.text(tr("Así se verá sobre las demás apps."), 14f), gap = 2).weight(), pct).apply { setPadding(a.dp(4), 0, a.dp(4), 0) }, size),
             tint, part(tr("Sus seis estados"), each, grid, edit),
             a.card(tr("Añadir una mascota"), tr("Vale una sola imagen para todos los estados. Si quieres una por estado, sube un PNG con las seis:"), a.text(spec(), 14f, R.color.on).apply { setPadding(a.dp(4), 0, a.dp(4), 0) },
@@ -304,10 +305,14 @@ class Mascota(private val a: MainActivity, private val s: Ajustes) {
         val n = if (id != null) null else a.field(tr("Nombre"), InputType.TYPE_TEXT_FLAG_CAP_WORDS, R.color.highest).apply { setText(called); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(24)) }
         val box = a.column(*listOfNotNull(n).toTypedArray(), a.text(note, 14f), faces({ m -> d.faces[m] ?: if (only != null) Art.of(a, m) else idle!! }, null), gap = 12); box.setPadding(a.dp(20), a.dp(12), a.dp(20), 0)
         val q = a.dialog(tr("¿La uso?")).setView(ScrollView(a).apply { addView(box) })
-            .setPositiveButton(tr("Usarla")) { _, _ -> name.clearFocus(); leave(); Art.save(a, d, only, id, n?.text?.toString().orEmpty()); name.setText(own()); draw(); a.toast(tr("Lista.")) }.setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Usarla")) { _, _ -> name.clearFocus(); leave(); val was = Prefs.petId(a); Art.save(a, d, only, id, n?.text?.toString().orEmpty()); name.setText(own()); draw(); if (id == null && Claw.canPick && Claw.call == null) offer(was) else a.toast(tr("Lista.")) }.setNegativeButton(tr("Cancelar"), null)
         if (only == null && d.sheet) q.setNeutralButton(tr("Es una sola imagen")) { _, _ -> Thread { val x = Art.cut(b, false); h.post { if (!a.isDestroyed) preview(b, x, null, id, n?.text?.toString().orEmpty()) } }.start() }
         q.show()
     }
+    /** Recién añadida: puede ser para un agente nuevo, y entonces el de ahora recupera la suya. */
+    private fun offer(was: String) { val pet = Prefs.petId(a)
+        a.dialog(tr("%s ya está en tus mascotas", Prefs.petName(a))).setMessage(tr("Ahora la lleva %s. ¿Quieres crear un agente nuevo para ella?", Ligera.agent))
+            .setPositiveButton(tr("Crear agente")) { _, _ -> s.agentWith(pet, was) }.setNegativeButton(tr("Ahora no"), null).show() }
     /** Al salir se guarda el nombre. Si tu agente lo creaste aquí, puede cambiar con ella. */
     fun leave() { if (name.text.toString().trim() != own()) { Prefs.setPetName(a, name.text.toString()); val n = own(); name.setText(n); pets(Prefs.petId(a)); Notif.channels(a); Claw.changed(); PetService.sync(a); s.offerName(n) } }
 }
