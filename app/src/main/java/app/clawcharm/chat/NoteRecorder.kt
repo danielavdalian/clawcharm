@@ -29,16 +29,18 @@ import app.clawcharm.shared.testbench.TestBench
 import app.clawcharm.voiceNotes
 import java.io.File
 
-/** Una nota de voz: mantienes pulsada la mascota, hablas y sueltas. */
+/** Una nota de voz. Desde la mascota: la mantienes pulsada, hablas y sueltas. Desde el chat: tocas el micrófono, hablas y tocas enviar. */
 object NoteRecorder {
     enum class Step { OFF, WAIT, REC, READY }
     var step = Step.OFF; private set
     /** El dedo está lejos: al soltar se descarta. */
     var away = false; private set
+    /** Se graba desde el chat: ahí ya has pasado por la huella y no hay que mantener nada pulsado. */
+    var inChat = false; private set
     private var held = false
     private var startedAt = 0L
     private var ms = 0L
-    private var host: NoteActivity? = null
+    private var host: Activity? = null
     private var rec: MediaRecorder? = null
     private var file: File? = null
     private var ears: SpeechRecognizer? = null
@@ -47,18 +49,27 @@ object NoteRecorder {
     private const val MAX_MS = 5 * 60_000
     private const val MIN_MS = 700L
     val on get() = step != Step.OFF
+    /** Lo que llevas grabado. */
+    val clock get() = ((SystemClock.elapsedRealtime() - startedAt) / 1000).let { s -> "%d:%02d".format(s / 60, s % 60) }
     val label get() = when {
         step == Step.WAIT || step == Step.REC && away -> if (away) tr("Suelta para cancelar") else tr("Un momento")
-        step == Step.REC -> { val s = (SystemClock.elapsedRealtime() - startedAt) / 1000; "● %d:%02d · ".format(s / 60, s % 60) + tr("suelta para enviar") }
+        step == Step.REC -> "● $clock · " + tr("suelta para enviar")
         else -> tr("Enviando")
     }
 
     /** Android solo deja usar el micrófono con una pantalla delante: se abre una transparente que no quita el toque. */
     fun press(c: Context) {
         if (on) return
-        step = Step.WAIT; away = false; held = true; said = ""; part = ""; ms = 0
-        c.startActivity(Intent(c, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)); Changes.tell()
+        ready(); c.startActivity(Intent(c, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)); Changes.tell()
         h.postDelayed({ if (step == Step.WAIT && host == null) end() }, 4000)
+    }
+    private fun ready() { step = Step.WAIT; away = false; held = true; said = ""; part = ""; ms = 0 }
+    /** Desde el chat. Si falta el permiso lo pide, y el chat vuelve a llamar aquí cuando lo tenga. */
+    fun start(a: ChatActivity) {
+        if (on) return
+        if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { appSettings.setAskedMic(); a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return }
+        ready(); inChat = true; host = a
+        if (voiceNotes.byPhone) listen(a) else record(a)
     }
     fun move(far: Boolean) { if (far != away && held) { away = far; Changes.tell() } }
     fun release(cancel: Boolean) {
@@ -77,7 +88,12 @@ object NoteRecorder {
     fun allowed(a: Activity, ok: Boolean) {
         if (ok) say(tr("Ya puedes: mantenla pulsada, habla y suelta.")) else { say(tr("Falta el permiso del micrófono.")); a.startActivity(MainActivity.intent(a)) }
         end() }
-    fun detach(a: NoteActivity) { if (host === a) { host = null; if (on) { release(true); end() } } }
+    fun detach(a: Activity) {
+        // Si ya le has dado a enviar, cerrar el chat no lo para.
+        if (host !== a || inChat && step == Step.READY) return
+        if (inChat && on) say(tr("Audio descartado."))
+        host = null; if (on) { release(true); end() }
+    }
 
     private fun record(a: Activity) {
         val f = File(a.cacheDir, "nota.ogg"); f.delete(); file = f
@@ -125,24 +141,26 @@ object NoteRecorder {
             val ok = runCatching { r.stop() }.isSuccess; r.release()
             val b = file?.takeIf { ok && it.exists() }?.readBytes(); file?.delete()
             when {
-                away -> { say(tr("Audio descartado.")); end() }
-                ms < MIN_MS -> { say(tr("Mantenla pulsada mientras hablas y suelta para enviar.")); end() }
+                away || ms < MIN_MS -> { dropped(); end() }
                 b == null || b.isEmpty() -> { say(tr("No se ha podido grabar el audio.")); end() }
                 else -> { val x = if (BuildConfig.PRUEBA) TestBench.note() ?: b else b; deliver { voiceNotes.send(x, ms) } }
             } }, 150)
         else ears?.let { e ->
-            if (away || ms < MIN_MS) { say(if (away) tr("Audio descartado.") else tr("Mantenla pulsada mientras hablas y suelta para enviar.")); end() }
+            if (away || ms < MIN_MS) { dropped(); end() }
             else { runCatching { e.stopListening() }; h.postDelayed({ if (ears === e) { said = "$said $part".trim(); finishHearing() } }, 5000) } }
     }
+    /** Por qué no se manda. En el chat lo descartas con su botón: no hace falta contártelo. */
+    private fun dropped() { if (!away) say(if (inChat) tr("El audio es demasiado corto.") else tr("Mantenla pulsada mientras hablas y suelta para enviar.")) else if (!inChat) say(tr("Audio descartado.")) }
     private fun deliver(send: () -> Unit) {
-        val a = host ?: return end()
+        if (inChat) { val e = OpenClaw.unlock(); if (e != null) say(e) else send(); end(); return }
+        val a = host as? NoteActivity ?: return end()
         a.solid(); a.busy = true
         Gate.open(a, tr("Enviar el audio"), Sit.NOTE, ok = { val e = OpenClaw.unlock(); if (e != null) say(e) else send(); end() }, no = { say(tr("Audio descartado.")); end() })
     }
     private fun end() {
         step = Step.OFF; held = false; away = false
         rec?.let { r -> runCatching { r.stop() }; r.release() }; rec = null; ears?.let { runCatching { it.destroy() } }; ears = null; file?.delete()
-        host?.let { it.finish(); it.overridePendingTransition(0, 0) }; host = null; Changes.tell()
+        (host as? NoteActivity)?.let { it.finish(); it.overridePendingTransition(0, 0) }; host = null; inChat = false; Changes.tell()
     }
     private fun say(s: String) { host?.let { Toast.makeText(it.applicationContext, s, Toast.LENGTH_LONG).show() } }
 }
