@@ -23,6 +23,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 Your agent lives on top of your other apps.
 
 - **Tap** to chat, **hold** to send a voice message, **drag** to move it.
+- In the chat, tap the microphone to record a voice message, then send it or discard it.
 - Its six states show what your agent is doing: relaxed, thinking, working, answering, something failed or no connection.
 - Leave the call screen and the pet keeps the call going, with its time and state.
 

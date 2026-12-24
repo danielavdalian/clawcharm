@@ -19,6 +19,7 @@ import android.widget.TextView
 import app.clawcharm.MainActivity
 import app.clawcharm.R
 import app.clawcharm.Screens
+import app.clawcharm.calls
 import app.clawcharm.calls.ui.CallActivity
 import app.clawcharm.conversation
 import app.clawcharm.lock.Gate
@@ -52,6 +53,11 @@ class ChatActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
     private lateinit var sendBtn: android.widget.ImageButton
+    private lateinit var micBtn: View
+    /** Lo de abajo: el campo para escribir o, mientras grabas un audio, cuánto llevas. */
+    private lateinit var write: View
+    private lateinit var talk: LinearLayout
+    private lateinit var clock: TextView
     private val rows = mutableListOf<Msg>()
     private var unlocked = false
     private var asking = false
@@ -68,7 +74,7 @@ class ChatActivity : Activity() {
         state = text("", 14f)
         val head = row(badge(face, 52, 34, R.color.pc), column(text(petRoster.name(), 18f, R.color.on, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, state).weight().apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(4) },
             iconButton(R.drawable.i_gear, tr("Abrir la app")) { whole() }, iconButton(R.drawable.i_close, tr("Cerrar el chat")) { finish() },
-            iconButton(R.drawable.i_call, tr("Llamar"), R.color.primary, R.color.onprimary, r = 16) { startActivity(CallActivity.start(this, true)) }, gap = 4)
+            iconButton(R.drawable.i_call, tr("Llamar"), R.color.primary, R.color.onprimary, r = 16) { NoteRecorder.detach(this); startActivity(CallActivity.start(this, true)) }, gap = 4)
         (head.getChildAt(1).layoutParams as LinearLayout.LayoutParams).marginStart = dp(12)
         list = column()
         scroll = ScrollView(this).apply { addView(list); isFillViewport = true; clipToPadding = false }
@@ -86,6 +92,11 @@ class ChatActivity : Activity() {
             setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { submit(); true } else false }
         }
         sendBtn = iconButton(R.drawable.i_send, tr("Enviar"), R.color.secondary, R.color.onsecondary, 56, 20) { submit() }
+        micBtn = iconButton(R.drawable.i_mic, tr("Grabar un audio"), R.color.sc, R.color.onsc, 56, 20) { NoteRecorder.start(this) }
+        write = row(input.weight(), micBtn, sendBtn, gap = 8).apply { gravity = Gravity.BOTTOM }
+        clock = text("", 16f, R.color.on, true).apply { background = round(R.color.highest, 28); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(14)); minHeight = dp(56) }
+        talk = row(iconButton(R.drawable.i_trash, tr("Descartar el audio"), R.color.sc, R.color.onsc, 56, 20) { NoteRecorder.release(true) }, clock.weight(),
+            iconButton(R.drawable.i_send, tr("Enviar el audio"), R.color.secondary, R.color.onsecondary, 56, 20) { NoteRecorder.release(false) }, gap = 8).apply { visibility = View.GONE }
         input.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(e: android.text.Editable?) = buttons()
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -94,9 +105,8 @@ class ChatActivity : Activity() {
         // La cabecera se arrastra: hacia arriba amplía el chat; hacia abajo lo devuelve a su tamaño o, si ya lo tenía, lo cierra.
         val grip = View(this).apply { background = round(R.color.outline, 2); layoutParams = LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL } }
         val top = Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), 0); addView(grip); addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }) }
-        val col = column(top, scroll.also { it.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f) }, chips,
-            row(input.weight(), sendBtn, gap = 8).apply { gravity = Gravity.BOTTOM }, gap = 12)
-        for (v in listOf(scroll, chips, col.getChildAt(3))) (v.layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(16); marginEnd = dp(16) }
+        val col = column(top, scroll.also { it.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f) }, chips, write, talk, gap = 12)
+        for (v in listOf(scroll, chips, write, talk)) (v.layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(16); marginEnd = dp(16) }
         col.setPadding(0, 0, 0, dp(14)); col.isClickable = true
         panel = col; shape()
         // Al salir el teclado o crecer el campo queda menos sitio: el último mensaje sigue a la vista.
@@ -111,7 +121,8 @@ class ChatActivity : Activity() {
         }
         root.fitsSystemWindows = true
         root.addView(col, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        root.setOnClickListener { finish() }
+        // Un toque fuera sin querer no debe tirar lo que estás grabando.
+        root.setOnClickListener { if (!NoteRecorder.on) finish() }
         panel.visibility = View.INVISIBLE
         setContentView(root)
     }
@@ -199,19 +210,43 @@ class ChatActivity : Activity() {
     }
 
     /** Al salir o bloquear el móvil se cierra, y volver pasa otra vez por la huella, si toca. */
-    override fun onStop() { super.onStop(); if (unlocked && !isChangingConfigurations) finish() }
-    override fun onDestroy() { Changes.unlisten(onClaw); if (unlocked) Screens.chat = false; super.onDestroy() }
+    override fun onStop() { super.onStop(); if (unlocked && !isChangingConfigurations) { NoteRecorder.detach(this); finish() } }
+    override fun onDestroy() { NoteRecorder.detach(this); Changes.unlisten(onClaw); if (unlocked) Screens.chat = false; super.onDestroy() }
 
     private fun submit() {
         val t = input.text.toString().trim()
         if (t.isEmpty()) { if (conversation.busy) conversation.abort(); return }
         input.setText(""); conversation.send(t)
     }
-    /** Con el campo vacío y una respuesta en marcha, el botón sirve para pararla. */
-    private fun buttons() { val s = if (conversation.busy && input.text.isBlank()) tr("Parar") else tr("Enviar"); if (sendBtn.contentDescription != s) { sendBtn.contentDescription = s; sendBtn.setImageResource(if (s == tr("Parar")) R.drawable.i_stop else R.drawable.i_send) } }
+    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
+        if (r.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) NoteRecorder.start(this)
+        else if (r.isNotEmpty()) android.widget.Toast.makeText(this, tr("Falta el permiso del micrófono."), android.widget.Toast.LENGTH_LONG).show()
+    }
+    /** Cambia el campo por la grabación, o al revés, y pone al día cuánto llevas. */
+    private fun recording() {
+        val on = NoteRecorder.on && NoteRecorder.inChat
+        if (on != (talk.visibility == View.VISIBLE)) {
+            if (on) keys().hideSoftInputFromWindow(input.windowToken, 0)
+            write.visibility = if (on) View.GONE else View.VISIBLE; talk.visibility = if (on) View.VISIBLE else View.GONE
+            // Si la pantalla se apaga, el chat se cierra y el audio se pierde.
+            panel.keepScreenOn = on; talk.removeCallbacks(tick); if (on) talk.postDelayed(tick, 500)
+        }
+        if (!on) return
+        val live = NoteRecorder.step == NoteRecorder.Step.REC
+        clock.text = if (live) "● " + tr("Grabando") + " · " + NoteRecorder.clock else if (NoteRecorder.away) tr("Audio descartado.") else tr("Enviando")
+        for (i in listOf(0, 2)) talk.getChildAt(i).isEnabled = live
+    }
+    private val tick = object : Runnable { override fun run() { recording(); if (talk.visibility == View.VISIBLE) talk.postDelayed(this, 500) } }
+
+    /** Con el campo vacío y una respuesta en marcha, el botón sirve para pararla. Sin nada que enviar ni parar, deja el sitio al micrófono, que en una llamada está ocupado. */
+    private fun buttons() {
+        val blank = input.text.isBlank(); val mic = blank && !calls.on
+        micBtn.visibility = if (mic) View.VISIBLE else View.GONE; sendBtn.visibility = if (!mic || conversation.busy) View.VISIBLE else View.GONE
+        val s = if (conversation.busy && input.text.isBlank()) tr("Parar") else tr("Enviar"); if (sendBtn.contentDescription != s) { sendBtn.contentDescription = s; sendBtn.setImageResource(if (s == tr("Parar")) R.drawable.i_stop else R.drawable.i_send) }
+    }
 
     private fun render() {
-        Art.show(face, Presence.mood); state.text = Presence.headline; buttons()
+        Art.show(face, Presence.mood); state.text = Presence.headline; buttons(); recording()
         val all = conversation.messages
         val before = rows.size
         // Si el historial ha cambiado por detrás, se pinta de nuevo; si solo ha crecido, se añade lo nuevo.
