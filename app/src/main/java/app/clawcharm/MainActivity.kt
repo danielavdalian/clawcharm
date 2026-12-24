@@ -211,5 +211,8 @@ class MainActivity : Activity() {
             toast(tr("Tu pantalla de inicio no lo permite desde aquí. Añádelo manteniéndola pulsada."))
     }
 
-    companion object { fun intent(c: Context) = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    companion object {
+        /** Si la app ya está abierta, vuelve a ella tal como la dejaste, en la misma pestaña. Solo con NEW_TASK, Android apilaría otra pantalla encima. */
+        fun intent(c: Context) = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
 }
