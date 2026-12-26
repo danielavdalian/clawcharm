@@ -3,7 +3,7 @@ package app.clawcharm.shared.openclaw
 import android.util.Base64
 import org.json.JSONObject
 
-/** Una escucha en directo en tu OpenClaw. La usan las llamadas y las notas de voz. */
+/** Una escucha en directo en tu OpenClaw. La usan las llamadas. */
 object Transcription {
     class Opened(val id: String, private val audio: JSONObject?) {
         /** Acepta μ-law a 8 kHz, que es lo que manda la app. */

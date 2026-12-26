@@ -7,16 +7,26 @@ import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.pets.domain.To
 import app.clawcharm.shared.language.tr
-import app.clawcharm.shared.openclaw.Gw
-import app.clawcharm.shared.openclaw.OpenClaw
+import app.clawcharm.shared.openclaw.Channel
+import app.clawcharm.shared.openclaw.GwError
+import app.clawcharm.shared.openclaw.Wire
+import app.clawcharm.shared.openclaw.Wires
 import app.clawcharm.shared.openclaw.objects
 import app.clawcharm.shared.time.Timer
+import java.net.URLEncoder
+import java.util.Base64
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Un mensaje. [local]: un aviso de la app que tu OpenClaw no conoce. */
-class Msg(val mine: Boolean, var text: String, val run: String? = null, val local: Boolean = false)
+/**
+ * Un mensaje. [local]: un aviso de la app que tu OpenClaw no conoce. [clips]: los audios que trae. [kept]: los botones y archivos que guarda el canal.
+ * Del historial, además: [at], cuándo; [of], de qué respuesta es; [mirror], que salió por el canal; [press], el botón que pulsaste.
+ */
+class Msg(val mine: Boolean, var text: String, val run: String? = null, val local: Boolean = false, var clips: List<Clip> = emptyList(),
+    val at: Long = 0, val of: String = "", val mirror: Boolean = false, val press: String = "", var kept: List<Kept> = emptyList()) {
+    val sounds get() = if (kept.isEmpty()) clips else clips + kept.flatMap { it.clips }
+}
 
 /** A quién le interesa lo que hace tu agente mientras contesta: a la llamada en curso. */
 interface AgentWatcher {
@@ -28,7 +38,7 @@ interface AgentWatcher {
 
 /** La conversación con tu agente, la misma que tiene en tu OpenClaw: el chat, las llamadas y el resumen escriben en ella. */
 class Conversation(
-    private val pets: PetSettings, private val book: AgentBook, private val chat: ChatSettings, private val timer: Timer, private val calls: () -> Boolean,
+    private val pets: PetSettings, private val book: AgentBook, private val chat: ChatSettings, private val net: Wires, private val channel: Channel, private val timer: Timer, private val calls: () -> Boolean,
     /** Hay que volver a preguntar qué agentes hay. */
     private val reloadAgents: (then: () -> Unit) -> Unit,
     private val changed: () -> Unit,
@@ -36,8 +46,8 @@ class Conversation(
     private val arrived: (from: String, text: String, mine: Boolean) -> Unit = { _, _, _ -> },
 ) : AgentSwitch {
     lateinit var watcher: AgentWatcher
-    private val owner get() = OpenClaw.owner
-    private val limited get() = OpenClaw.limited
+    private val owner get() = net.owner
+    private val limited get() = net.limited
 
     val messages = mutableListOf<Msg>()
     var unread = false; private set
@@ -56,8 +66,12 @@ class Conversation(
     /** La conversación principal que ofrece tu OpenClaw, antes de aplicar el agente que hayas elegido. */
     private var base = ""
     /** Hay instalaciones con una sola conversación para todo: ahí no se puede elegir agente. */
-    val canPick get() = AGENT.matches(base)
-    private fun wanted(): String { val m = AGENT.find(base) ?: return base; val a = pets.agent(); return if (a.isEmpty()) base else "agent:$a:${m.groupValues[2]}" }
+    val canPick get() = channel.on || AGENT.matches(base)
+    private fun wanted(): String {
+        val m = AGENT.find(base); val a = pets.agent()
+        if (channel.on) return channel.key(a.ifEmpty { m?.groupValues?.get(1).orEmpty() })
+        return if (m == null || a.isEmpty()) base else "agent:$a:${m.groupValues[2]}"
+    }
     val agentId get() = pets.agent().ifEmpty { base.ifEmpty { key }.split(':').getOrNull(1).orEmpty() }.ifEmpty { book.id }
     /** El agente de esta conversación, o vacío si no lo dice. */
     val agentInKey get() = AGENT.find(key)?.groupValues?.get(1).orEmpty()
@@ -67,17 +81,28 @@ class Conversation(
     override fun follow() {
         if (calls() || base.isEmpty()) return
         val k = wanted(); if (k == key) return changed()
-        key = k; book.be(agentId); messages.clear(); pending.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
-        session = null; loadSession(); loadHistory(); reloadAgents {}; changed()
+        key = k; book.be(agentId); messages.clear(); pending.clear(); stored.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
+        missed = false; session = null; loadSession(); loadHistory(); watch(owner); watch(limited); reloadAgents {}; changed()
     }
+    /** Se empieza o se deja de hablar por el canal. Si hay algo a medias, espera: cambiar de conversación lo perdería. */
+    fun moved() { if (sending || run != null) timer.after(1500, ::moved) else follow() }
     override fun reload(then: () -> Unit) = reloadAgents(then)
 
     /** Hay conexión nueva. */
-    fun linked(g: Gw) {
-        g.hello?.optJSONObject("snapshot")?.optJSONObject("sessionDefaults")?.optString("mainSessionKey")?.takeIf { it.isNotEmpty() }?.let { base = it; key = wanted() }
-        loadHistory(); flush(); loadSession(g)
+    fun linked(g: Wire) {
+        g.main.takeIf { it.isNotEmpty() }?.let { base = it; key = wanted() }
+        watched.remove(g); loadHistory(); watch(g); flush(); loadSession(g)
     }
-    fun reset() { messages.clear(); unread = false; mood = Mood.IDLE; run = null }
+    /** La conversación de la que avisa cada conexión. */
+    private val watched = HashMap<Wire, String>()
+    /** Pide que avise de lo que se vaya escribiendo aquí. La de propietario solo está con el chat o la llamada abiertos. Lo del canal, OpenClaw no se lo cuenta a nadie que no lo pida: la otra también lo hace, o no habría avisos. */
+    private fun watch(g: Wire) {
+        if (!g.on) return
+        val old = watched[g]; val k = if (g === owner || Channel.owns(key)) key else null; if (old == k) return
+        if (old != null) { watched.remove(g); g.request("sessions.messages.unsubscribe", JSONObject().put("key", old)) }
+        if (k != null) { watched[g] = k; g.request("sessions.messages.subscribe", JSONObject().put("key", k)) }
+    }
+    fun reset() { messages.clear(); stored.clear(); pressing.clear(); unread = false; mood = Mood.IDLE; run = null }
 
     // ---- Su modelo ----
     /** El modelo que firmó la última respuesta de tu agente. */
@@ -93,7 +118,7 @@ class Conversation(
     val levels get() = session?.optJSONArray("thinkingOptions")?.let { l -> (0 until l.length()).map { l.optString(it) } }.orEmpty().filter { it != "ultra" }
     /** Cuánto piensa si no le dices nada. */
     val level get() = said("thinkingLevel").ifEmpty { said("thinkingDefault") }
-    fun loadSession(g: Gw = OpenClaw.best, then: () -> Unit = {}) {
+    fun loadSession(g: Wire = net.best, then: () -> Unit = {}) {
         val k = key; if (!g.on) return then()
         g.request("sessions.list", JSONObject().put("search", k).put("limit", 20)) { r, _ ->
             if (r != null && k == key) {
@@ -109,16 +134,29 @@ class Conversation(
 
     // ---- Historial ----
     private val later = Runnable { loadHistory() }
+    /** Había cosas nuevas, pero estaba llegando una respuesta: se mira al acabar. */
+    private var missed = false
+    private fun soon(ms: Long) { timer.cancel(later); timer.after(ms, later) }
+    /** Lo que guarda el canal de esta conversación. */
+    private val stored = LinkedHashMap<String, Kept>()
     fun loadHistory() {
-        val g = if (owner.on) owner else if (limited.on) limited else return
-        g.request("chat.history", JSONObject().put("sessionKey", key).put("limit", 40)) { r, _ ->
-            if (r == null) return@request
+        val g = if (owner.on) owner else if (limited.on) limited else return; val k = key
+        if (!Channel.owns(k)) return read(g, k)
+        // Si no contesta, vale lo que ya se sabía.
+        g.request("clawcharm.outbox", JSONObject().put("sessionKey", k)) { r, _ -> if (k != key) return@request
+            if (r != null) { stored.clear(); Kept.all(r.optJSONArray("messages")).associateByTo(stored) { it.id } }
+            read(g, k) }
+    }
+    private fun read(g: Wire, k: String) {
+        g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", LAST)) { r, _ ->
+            if (r == null || k != key) return@request
             val running = r.optJSONObject("sessionInfo")?.optBoolean("hasActiveRun") == true
             if (!running && run != null && timer.now - lastEventAt > 5000) { run = null; mood = Mood.IDLE }
-            if (run != null || pending.isNotEmpty() || hearing.isNotEmpty()) { changed(); return@request } // no pisar lo que está llegando
+            if (run != null || pending.isNotEmpty()) { missed = true; changed(); return@request } // no pisar lo que está llegando
+            missed = false
             val h = History.read(r.optJSONArray("messages")); if (h.model.isNotEmpty()) signed = h.model
             val errors = messages.takeLastWhile { it.local }
-            messages.clear(); messages += h.messages; messages += errors
+            messages.clear(); messages += if (stored.isEmpty()) h.messages else Kept.merge(h.messages, stored.values.toList(), (r.optJSONArray("messages")?.length() ?: 0) < LAST); messages += errors
             changed()
         }
     }
@@ -141,10 +179,17 @@ class Conversation(
         // Propietario y limitada reciben lo mismo: cada paso se aplica una sola vez.
         if (seq >= 0) { if (seq <= (seen[k] ?: -1)) return; seen[k] = seq }
         // Lo de otras conversaciones no entra en este chat: solo avisa.
-        if (!here) { if (p.optString("state") == "final") History.clean(History.textOf(p.optJSONObject("message"))).takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
+        if (!here) { if (p.optString("state") == "final") p.optJSONObject("message").let { m -> val c = History.clipsIn(m); brief(History.said(m, c), c, emptyList()) }.takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
         lastEventAt = timer.now
         if (name == "chat") answers(run, p) else works(run, p)
     }
+    /** Un mensaje ya acabado ha cambiado. Así llega el audio cuando tu agente contesta con voz: OpenClaw se lo añade al texto unos segundos después. */
+    fun rewritten(p: JSONObject) { if (p.optString("sessionKey") == key && p.optString("phase") == "message") soon(300) }
+    /** Se ha escrito algo en una conversación, quizá con un audio. */
+    fun written(p: JSONObject) { if (p.optString("sessionKey") == key && History.clipsIn(p.optJSONObject("message")).isNotEmpty()) soon(300) }
+    /** Lo que se cuenta de un mensaje en un aviso. */
+    private fun brief(text: String, clips: List<Clip>, kept: List<Kept>) = text.ifEmpty { clips.firstOrNull()?.let { c -> History.noteLabel(c.ms.takeIf { it > 0 }) }.orEmpty() }
+        .ifEmpty { kept.firstNotNullOfOrNull { k -> k.blocks.firstOrNull { it.text.isNotEmpty() }?.text?.replace("**", "") ?: k.clips.firstOrNull()?.let { History.noteLabel(null) } ?: k.files.firstOrNull()?.name }.orEmpty() }
     private fun works(run: String, p: JSONObject) {
         val phase = p.optJSONObject("data")?.optString("phase")
         if (p.optString("stream") == "lifecycle" && phase in listOf("end", "error"))
@@ -170,21 +215,68 @@ class Conversation(
                 mood = Mood.TALK; watcher.heard(run, x.text, false)
             }
             "final" -> {
-                val text = History.clean(History.textOf(p.optJSONObject("message"))).ifEmpty { History.clean(m?.text.orEmpty()) }
-                if (text.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) m.text = text else messages += Msg(false, text, run)
+                val clips = History.clipsIn(p.optJSONObject("message"))
+                val text = History.said(p.optJSONObject("message"), clips).ifEmpty { History.clean(m?.text.orEmpty()) }; val told = brief(text, clips, m?.kept.orEmpty())
+                if (told.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) { m.text = text; m.clips = clips } else messages += Msg(false, text, run, clips = clips)
                 finish(run)
-                if (text.isNotEmpty() && !open && !calls()) unread = true
-                if (text.isNotEmpty()) arrived(key, text, run in mineRuns)
+                if (told.isNotEmpty() && !open && !calls()) unread = true
+                if (told.isNotEmpty()) arrived(key, told, run in mineRuns)
                 watcher.heard(run, text, true)
                 // Si la conversación siguió desde otro sitio, así aparece también lo que se escribió allí.
-                if (run !in mineRuns) { timer.cancel(later); timer.after(800, later) }
+                if (run !in mineRuns) soon(800)
             }
             "aborted" -> { finish(run); messages.removeAll { it.run == run && !it.mine && it.text.isBlank() }; watcher.heard(run, "", true) }
             "error" -> fail(p.optString("errorMessage").ifEmpty { tr("Tu agente no ha podido responder.") }, run)
         }
         changed()
     }
-    private fun finish(run: String?) { if (run == null || this.run == null || this.run == run) { this.run = null; mood = Mood.IDLE } }
+
+    // ---- Lo que llega por el canal ----
+    /** Respuestas que ya han acabado, aunque OpenClaw no lo haya contado: una orden con «/» o un mensaje que se suma a lo que estaba en marcha. */
+    private val settled = LinkedHashSet<String>()
+    /** Un mensaje con botones o archivos, uno que tu agente manda por su cuenta, la respuesta a una orden o lo que se ha contestado. */
+    fun told(p: JSONObject) {
+        val from = p.optString("sessionKey"); val here = from == key; val run = p.optString("runId"); val id = p.optString("id")
+        if (p.optBoolean("settled")) { if (here && settled.add(run)) { while (settled.size > 60) settled.remove(settled.first()); timer.after(1500) { if (this.run == run) { finish(run); changed() } } }; return }
+        if (!p.has("at")) { Kept.answerIn(p)?.let { a -> card(id)?.answer = a; changed() }; return }
+        // Llega por las dos conexiones: se aplica una vez.
+        val k = Kept.read(p) ?: return; if (seen.put("kept$id", 0) != null) return
+        val news = brief(k.text, k.clips, listOf(k))
+        if (!here) { if (k.own) arrived(from, news, false); return }
+        lastEventAt = timer.now; if (!k.plain) stored[id] = k
+        val m = if (k.run.isEmpty() || k.said.isNotEmpty()) null else messages.lastOrNull { !it.mine && (it.run == k.run || it.of == k.run) }
+        if (m != null) m.kept += k else messages += Msg(false, k.text, k.run.ifEmpty { null }, at = k.at, kept = if (k.plain) emptyList() else listOf(k))
+        // Lo que acompaña a una respuesta no avisa: ya avisa ella.
+        if (k.own || k.said.isNotEmpty()) { if (!open && !calls()) unread = true; arrived(key, news, run in mineRuns) }
+        changed()
+    }
+    /** El aviso que llega con la app sin conexión: el mensaje ya está en la conversación. */
+    fun rang(from: String, text: String) { if (from == key) { if (!open) unread = true; loadHistory() }; arrived(from, text, false); changed() }
+    private fun card(id: String) = stored[id] ?: messages.firstNotNullOfOrNull { m -> m.kept.firstOrNull { it.id == id } }
+
+    /** Lo que se está contestando, hasta que tu OpenClaw diga que le ha llegado. */
+    private val pressing = HashMap<String, Int>()
+    /** El botón elegido, o null si aún se puede contestar. */
+    fun chosen(k: Kept) = k.answer?.n ?: pressing[k.id]
+    /** Contesta con un botón. Va siempre por la conexión de propietario. Aunque se repita por un corte, a tu agente le llega una vez. */
+    fun press(k: Kept, b: Choice) {
+        if (b.url.isNotEmpty() || chosen(k) != null) return
+        pressing[k.id] = b.n; val once = UUID.randomUUID().toString(); var tries = 0
+        fun go() {
+            owner.request("clawcharm.press", JSONObject().put("id", k.id).put("button", b.n).put("idempotencyKey", once), 60_000) { r, e ->
+                if (e != null && passing(e, true) && ++tries < 10) { timer.after(if (slow(e, true)) 4000 else (e.retryAfter ?: 2000).coerceAtLeast(500), ::go); return@request }
+                pressing.remove(k.id); net.tidy()
+                if (r == null) return@request fail(tr("Tu respuesta no ha llegado: %s", e?.message.orEmpty()))
+                if (b.again) messages += Msg(true, b.label) else card(k.id).let { (it ?: k).answer = Kept.answerIn(r) ?: Answer(b.n, b.label) }
+                if (!r.optBoolean("duplicate")) started(r.optString("runId")); changed()
+            }
+        }
+        net.tidy(); go(); changed()
+    }
+    /** Tu agente se ha puesto con ello. */
+    private fun started(id: String) { if (id.isEmpty()) return; mineRuns += id; if (id in settled) { if (run == null) mood = Mood.IDLE } else if (run == null && (seen["chat$id"] ?: -1) < 0) { run = id; mood = Mood.THINK; lastEventAt = timer.now } }
+
+    private fun finish(run: String?) { if (run == null || this.run == null || this.run == run) { this.run = null; mood = Mood.IDLE; if (missed) soon(800) } }
     private fun fail(why: String, run: String? = null) {
         error = why; this.run = null; mood = Mood.ERR
         messages += Msg(false, why, run, local = true); if (!open && !calls()) unread = true
@@ -192,72 +284,122 @@ class Conversation(
     }
 
     // ---- Lo que se envía ----
-    private inner class Out(val text: String, val limited: Boolean, val voice: Boolean, val queueMode: String?, val audio: JSONObject?, val done: () -> Unit) {
-        val key = UUID.randomUUID().toString(); var tries = 0; var sent = false
-        val gw get() = if (limited) OpenClaw.limited else owner
+    private inner class Out(val key: String, val text: String, val limited: Boolean, val voice: Boolean, val queueMode: String?, val audio: JSONObject?, val done: () -> Unit) {
+        var tries = 0; var sent = false
+        val gw get() = if (limited) net.limited else owner
     }
     private val pending = mutableListOf<Out>()
     /** Hay algo saliendo. */
-    val sending get() = pending.isNotEmpty()
-    val sendingAsOwner get() = hearing.isNotEmpty() || pending.any { !it.limited }
+    val sending get() = pending.isNotEmpty() || pressing.isNotEmpty()
+    val sendingAsOwner get() = pending.any { !it.limited } || pressing.isNotEmpty()
 
-    /** [viaLimited]: sin permiso de propietario. [voice]: dicho en una llamada. [into]: el mensaje que ya está en pantalla. */
-    fun send(text: String, viaLimited: Boolean = false, voice: Boolean = false, hint: String = "", queueMode: String? = null, audio: JSONObject? = null, into: Msg? = null, done: () -> Unit = {}) {
+    /** [viaLimited]: sin permiso de propietario. [voice]: dicho en una llamada. [audio]: lo que se manda, y [clip], cómo se ve en el chat. */
+    fun send(text: String, viaLimited: Boolean = false, voice: Boolean = false, hint: String = "", queueMode: String? = null, audio: JSONObject? = null, clip: Clip? = null, id: String = UUID.randomUUID().toString(), done: () -> Unit = {}) {
         messages.removeAll { it.local }
-        if (into == null) messages += Msg(true, text)
+        messages += Msg(true, text, clips = listOfNotNull(clip))
         if (run == null) mood = Mood.THINK
-        val o = Out(hint + text, viaLimited, voice, queueMode, audio, done); pending += o; OpenClaw.tidy()
-        timer.after(if (audio == null) 25_000 else 120_000) { if (o in pending && !o.sent) { gone(o); fail(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", o.gw.reason.ifEmpty { tr("No llego a tu equipo") })) } }
+        val o = Out(id, hint + text, viaLimited, voice, queueMode, audio, done); pending += o; net.tidy()
+        val wait = if (audio == null) 25_000L else 120_000L
+        // Con conexión y repitiéndolo, no es que no llegue: de eso se encarga [push].
+        fun late() { if (o !in pending || o.sent) return; if (o.gw.on && o.tries > 0) return timer.after(wait, ::late)
+            gone(o); fail(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", o.gw.reason.ifEmpty { tr("No llego a tu equipo") })) }
+        timer.after(wait, ::late)
         flush(); changed()
     }
-    private fun gone(o: Out) { pending -= o; o.done(); OpenClaw.tidy() }
+    private fun gone(o: Out) { pending -= o; o.done(); net.tidy() }
     private fun flush() = pending.filter { !it.sent && it.gw.on }.forEach(::push)
     private fun push(o: Out) {
         o.sent = true; mineRuns += o.key; while (mineRuns.size > 60) mineRuns.remove(mineRuns.first())
-        val p = JSONObject().put("sessionKey", key).put("message", o.text).put("idempotencyKey", o.key)
+        // En una conversación del canal se escribe por el canal. La conexión sin huella no manda texto: solo puede pedir el resumen que ya guarda tu OpenClaw.
+        // Si falla, falla: escribir entonces como la web se saltaría la lista de móviles permitidos. Las llamadas siguen por su sitio.
+        val own = Channel.owns(key) && !o.voice; val method = if (!own) "chat.send" else if (o.limited) "clawcharm.summary" else "clawcharm.send"
+        val p = JSONObject().put("idempotencyKey", o.key).apply { if (own) put("agentId", agentInKey) else put("sessionKey", key); if (!own || !o.limited) put("message", o.text) }
         if (o.voice) { p.put("useTalkSettings", true); pets.think().takeIf { it in levels }?.let { p.put("thinking", it) } }
         if (o.queueMode != null) p.put("queueMode", o.queueMode)
         if (o.audio != null) p.put("attachments", JSONArray().put(o.audio))
-        o.gw.request("chat.send", p, if (o.audio == null) 60_000 else 240_000) { r, e ->
+        o.gw.request(method, p, if (o.audio == null) 60_000 else 240_000) { r, e ->
             if (o !in pending) return@request
-            if (e != null && (e.code == "CLOSED" || e.code == "UNAVAILABLE" && e.retryAfter != null) && ++o.tries < 6) {
+            if (e != null && passing(e, own) && ++o.tries < if (slow(e, own)) 12 else 6) {
                 // La misma clave evita que el mensaje llegue dos veces.
-                o.sent = false; timer.after((e.retryAfter ?: 1500).coerceAtLeast(500)) { if (o in pending && !o.sent && o.gw.on) push(o) }; return@request
+                o.sent = false; timer.after(if (slow(e, own)) 4000 else (e.retryAfter ?: 1500).coerceAtLeast(500)) { if (o in pending && !o.sent && o.gw.on) push(o) }; return@request
             }
             gone(o)
-            if (e != null) fail(e.message ?: tr("No se ha podido enviar."))
-            else r!!.optString("runId").let { mineRuns += it; if (run == null && (seen["chat$it"] ?: -1) < 0) run = it }
+            if (e == null) started(r!!.optString("runId"))
+            // Primero se cambia de conversación: si no, el aviso se borraría con ella. Lo que escribiste se queda a la vista, para que puedas copiarlo.
+            else if (own && Channel.unknown(e)) channel.lost(o.gw, !o.limited) { if (!o.limited && o.text.isNotBlank()) messages += Msg(true, o.text, local = true)
+                fail(tr("Tu OpenClaw ya no tiene el canal de Clawcharm, así que esto no se ha enviado. Si lo escribes otra vez, irá como si fuera la web.")) }
+            else if (own && e.code == "FORBIDDEN") { fail(tr("Tu OpenClaw no acepta mensajes de este móvil por el canal de Clawcharm. Actívalo otra vez en Ajustes.")); channel.linked(o.gw, !o.limited) }
+            else fail(e.message ?: tr("No se ha podido enviar."))
             changed()
         }
     }
+    /** Es cosa de un momento: se cortó, OpenClaw está arrancando o, por el canal, tarda. Repetirlo con la misma clave no lo manda dos veces. */
+    private fun passing(e: GwError, own: Boolean) = e.code == "CLOSED" || e.code == "UNAVAILABLE" && e.retryAfter != null || own && (e.code == "TIMEOUT" || Channel.unknown(e))
+    /** Los complementos tardan en estar listos cuando OpenClaw arranca: se insiste durante más rato y más despacio. */
+    private fun slow(e: GwError, own: Boolean) = own && (Channel.unknown(e) || Channel.starting(e))
     /** Para la respuesta en curso. */
     fun abort() {
-        val waiting = pending.filter { !it.sent }; pending -= waiting.toSet(); waiting.forEach { it.done() }; OpenClaw.tidy()
+        val waiting = pending.filter { !it.sent }; pending -= waiting.toSet(); waiting.forEach { it.done() }; net.tidy()
         val p = JSONObject().put("sessionKey", key); run?.let { p.put("runId", it) }
-        OpenClaw.best.request("chat.abort", p); finish(null); changed()
+        net.best.request("chat.abort", p); finish(null); changed()
     }
 
-    // ---- Notas de voz ----
-    /** Las que se están pasando a texto: aún no se han mandado. */
-    private val hearing = mutableListOf<Msg>()
-    /** Enseña ya la nota, mientras se transcribe. */
-    fun noteComing(ms: Long): Msg {
-        messages.removeAll { it.local }
-        val m = Msg(true, History.noteLabel(ms)); messages += m; hearing += m
-        if (run == null) mood = Mood.THINK
-        OpenClaw.tidy(); changed(); return m
+    // ---- Audios ----
+    /** Manda un audio tal cual: lo escucha tu agente, no lo pasa antes a texto la app. Devuelve su nombre en el chat. */
+    fun sendNote(ogg: ByteArray, ms: Long): String {
+        val id = UUID.randomUUID().toString(); val c = Clip(Clip.sent(id), ms)
+        send("", id = id, clip = c, audio = JSONObject().put("type", "audio").put("mimeType", "audio/ogg").put("fileName", "nota.ogg")
+            .put("durationMs", ms).put("sizeBytes", ogg.size).put("content", Base64.getEncoder().encodeToString(ogg)))
+        return c.id
     }
-    /** Ya se sabe qué dice, o va el archivo para que lo transcriba tu OpenClaw. */
-    fun noteReady(m: Msg, text: String, audio: JSONObject? = null) { hearing -= m; if (audio == null) m.text = text; send(text, into = m, audio = audio) }
-    fun noteEmpty(m: Msg) { hearing -= m; messages -= m; OpenClaw.tidy(); fail(tr("No te he oído nada.")) }
+    /** Trae uno de los tuyos. Recién mandado, todavía no se sabe dónde lo ha guardado tu OpenClaw: se mira en el historial. */
+    private fun fetchSent(c: Clip, done: (ByteArray?, String?) -> Unit) {
+        val g = net.best; val k = key
+        fun get(at: String) = g.download("/__openclaw__/assistant-media?source=" + URLEncoder.encode(at, "UTF-8") + "&sessionKey=" + URLEncoder.encode(k, "UTF-8"), signed = true, cb = done)
+        if (c.at.isNotEmpty()) return get(c.at)
+        g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", 40)) { r, e ->
+            val at = History.read(r?.optJSONArray("messages")).messages.flatMap { it.clips }.firstOrNull { it.id == c.id }?.at
+            if (at != null) get(at) else done(null, e?.message ?: tr("Tu OpenClaw no encuentra ese audio."))
+        }
+    }
+    /** Trae un audio. Para los de tu agente se pide cada vez un pase nuevo, que caduca a los pocos minutos. Devuelve el audio o por qué no se puede. */
+    fun fetch(c: Clip, done: (ByteArray?, String?) -> Unit) {
+        if (c.mine) return fetchSent(c, done)
+        if (c.file.isNotEmpty()) return fetchFile(c.file, done = done)
+        val g = net.best
+        g.request("artifacts.download", JSONObject().put("sessionKey", key).put("artifactId", c.id)) { r, e ->
+            val url = r?.optString("url").orEmpty(); val data = r?.optString("data").orEmpty()
+            when {
+                e != null -> done(null, e.message)
+                url.isNotEmpty() -> g.download(url, cb = done)
+                data.isNotEmpty() -> runCatching { Base64.getMimeDecoder().decode(data) }.getOrNull().let { done(it, if (it == null) tr("Respuesta no válida") else null) }
+                else -> done(null, tr("Tu OpenClaw no encuentra ese audio."))
+            }
+        }
+    }
+
+    /** Trae a trozos un archivo que guarda el canal, para no atascar la conexión con uno grande. [step]: por qué tanto por ciento va. */
+    fun fetchFile(id: String, step: (Int) -> Unit = {}, done: (ByteArray?, String?) -> Unit) {
+        val out = java.io.ByteArrayOutputStream()
+        fun next() {
+            net.best.request("clawcharm.file", JSONObject().put("id", id).put("offset", out.size())) { r, e ->
+                val part = r?.let { runCatching { Base64.getDecoder().decode(it.optString("data")) }.getOrNull() }; val size = r?.optInt("size") ?: 0
+                if (part != null) out.write(part, 0, part.size)
+                when { part == null -> done(null, e?.message ?: tr("Respuesta no válida")); out.size() >= size -> done(out.toByteArray(), null); part.isEmpty() -> done(null, tr("Respuesta no válida")); else -> { step((out.size() * 100L / size).toInt()); next() } }
+            }
+        }
+        next()
+    }
 
     // ---- Resumen ----
     /** Resúmenes pedidos desde el widget que aún no han salido. */
     var summaries = 0; private set
-    fun summary(done: () -> Unit) { summaries++; OpenClaw.tidy(); send(chat.quick(), viaLimited = true) { summaries--; OpenClaw.tidy(); done() } }
+    fun summary(done: () -> Unit) { summaries++; net.tidy(); send(if (Channel.owns(key)) channel.kept.ifEmpty { chat.quick() } else chat.quick(), viaLimited = true) { summaries--; net.tidy(); done() } }
 
     private companion object {
         val AGENT = Regex("^agent:([^:]+):(.+)$")
+        /** Cuántos mensajes se piden. */
+        const val LAST = 40
         val KEPT = listOf("model", "modelProvider", "modelOverrideSource", "thinkingOptions", "thinkingDefault", "thinkingLevel")
     }
 }

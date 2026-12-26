@@ -25,6 +25,7 @@ import app.clawcharm.lock.Gate
 import app.clawcharm.lock.Sit
 import app.clawcharm.notices.AgentRequests
 import app.clawcharm.notices.Notif
+import app.clawcharm.pairing.Pairing
 import app.clawcharm.pairing.PairingCard
 import app.clawcharm.pets.Presence
 import app.clawcharm.pets.adapters.Art
@@ -32,6 +33,8 @@ import app.clawcharm.pets.adapters.PetService
 import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.To
 import app.clawcharm.pets.ui.PetScreen
+import app.clawcharm.settings.AloudCard
+import app.clawcharm.settings.ChannelCard
 import app.clawcharm.settings.Permissions
 import app.clawcharm.settings.SettingsRows
 import app.clawcharm.shared.Changes
@@ -75,6 +78,8 @@ class MainActivity : Activity() {
     private lateinit var set: SettingsRows
     private lateinit var pairing: PairingCard
     private lateinit var perms: Permissions
+    private lateinit var aloud: AloudCard
+    private lateinit var line: ChannelCard
     private lateinit var pet: PetScreen
     private lateinit var wish: EditText
     private lateinit var nav: BottomNavigationView
@@ -84,7 +89,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        set = SettingsRows(this); pet = PetScreen(this, set); pairing = PairingCard(this) { set.language() }; perms = Permissions(this)
+        set = SettingsRows(this); pet = PetScreen(this, set); pairing = PairingCard(this) { set.language() }; perms = Permissions(this); aloud = AloudCard(this, set); line = ChannelCard(this, set)
         voice = text("", 14f); speed = text("", 14f)
         val list = listOf(home(), calls(), pet.view(), prefs()); panes = list
         nav = BottomNavigationView(this).apply { labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
@@ -136,14 +141,14 @@ class MainActivity : Activity() {
             row(callBtn.weight(1.35f, dp(88)), tonal(tr("Chat"), R.drawable.i_chat, 88, 28) { startActivity(ChatActivity.intent(this)) }.apply { contentDescription = tr("Abrir el chat") }.weight(1f, dp(88)), gap = 8),
             card(tr("Configúrala con tus palabras"), tr("Di qué quieres cambiar de la app o qué quieres conectar a tu OpenClaw. Verás los cambios antes de aplicarlos."), ask, go),
             group(set.alerts(true)), gap = 16)
-        return pane("", hero, pairing.view, perms.view, tools)
+        return pane("", hero, pairing.view, perms.view, line.view, aloud.view, tools)
     }
 
     private fun calls() = pane(tr("Así va una llamada"), set.call.whose().apply { setPadding(dp(4), 0, dp(4), 0) },
         set.call.waits(), set.call.steps(), column(voice, speed, set.call.times(), set.call.outside(), gap = 6).apply { setPadding(dp(4), 0, dp(4), 0) }, group(*set.call.manner()))
 
     private fun prefs() = pane(tr("Ajustes"),
-        section(tr("Conexión"), *set.connection(pairing::editHost, pairing::forget)),
+        section(tr("Conexión"), *set.connection(pairing::editHost, pairing::forget, aloud::ask, line)),
         column(section(tr("General para tus mascotas"), *set.everyPet()), text(tr("Cada mascota puede tener lo suyo: cámbialo en la pestaña Mascota. Lo que no cambies ahí sale de aquí."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
         column(section(tr("Huella, cara o PIN"), *set.lock.all()), text(tr("Protege el acceso a tu agente. Con el móvil bloqueado se pide siempre. El botón Resumen del widget no la pide."), 14f).apply { setPadding(dp(4), 0, dp(4), 0) }, gap = 8),
         section(tr("Cuando te llama tu agente"), set.alerts(false), set.noticeText(), item(tr("Explicarle a mi agente cómo llamarme"), icon = R.drawable.i_chat) { teach() },
@@ -154,7 +159,7 @@ class MainActivity : Activity() {
         section(tr("Idioma"), set.language()))
 
     override fun onResume() {
-        super.onResume(); front = true; pairing.redraw(); Screens.main = true; OpenClaw.poke(); voiceDesk.refresh { conversation.loadSession() }; refresh(); Changes.listen(onClaw); PetService.sync(this)
+        super.onResume(); front = true; pairing.redraw(); Screens.main = true; OpenClaw.poke(); channel.look(); voiceDesk.refresh { conversation.loadSession() }; refresh(); Changes.listen(onClaw); PetService.sync(this)
     }
 
     var front = false; private set
@@ -178,7 +183,9 @@ class MainActivity : Activity() {
         tools.visibility = if (OpenClaw.paired) View.VISIBLE else View.GONE
         if (!OpenClaw.paired && tab != 0) go(0)
         if ((nav.visibility == View.VISIBLE) != OpenClaw.paired) nav.requestLayout()
-        if (pairing.refresh()) refresh()
+        line.refresh(); aloud.refresh(); if (pairing.refresh()) refresh()
+        // Primera conexión: el canal ya funciona, así que se abre el chat.
+        if (front && joined) { joined = false; startActivity(ChatActivity.intent(this, Pairing.fresh)) }
     }
 
     /** Vuelve a pintar tras un cambio de ajustes. */
@@ -198,7 +205,7 @@ class MainActivity : Activity() {
 
     private fun teach() = Gate.open(this, tr("Enseñarle a llamarte"), Sit.SET, ok = {
         val e = OpenClaw.unlock(); if (e != null) toast(e) else { conversation.send(AgentRequests.lesson()); startActivity(ChatActivity.intent(this, true)) } }, no = {})
-    fun refresh() { perms.refresh(); set.refresh(); pet.refresh() }
+    fun refresh() { perms.refresh(); line.refresh(); aloud.refresh(); set.refresh(); pet.refresh() }
 
     fun togglePet() {
         if (!Settings.canDrawOverlays(this)) { toast(tr("Primero permite que se muestre sobre otras apps.")); return }

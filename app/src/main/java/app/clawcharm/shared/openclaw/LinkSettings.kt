@@ -11,4 +11,9 @@ class LinkSettings(private val s: Store) {
     /** Seguir conectada de fondo para recibir avisos y llamadas. */
     fun alerts() = s.yes("alerts") && paired()
     fun setAlerts(v: Boolean) = s.put("alerts" to v)
+    /** La conversación del canal, con «{agent}» en el sitio del agente. Vacío: no se habla por él. */
+    fun channel() = s.text("channel")
+    /** El agente principal de tu OpenClaw, para cuando no has elegido otro. */
+    fun channelAgent() = s.text("channelagent")
+    fun setChannel(v: String, agent: String) = s.put("channel" to v, "channelagent" to agent)
 }

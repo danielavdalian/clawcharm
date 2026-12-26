@@ -45,18 +45,24 @@ class OpenClawVoices(
         voices.models = speech?.optJSONArray("providers").objects().firstOrNull { it.optString("id") == voices.talk }?.optJSONArray("models").strings()
         // Si OpenClaw separa quién escucha en directo, solo vale esa lista: la otra es de quien transcribe archivos.
         voices.listeners = parse(hear, if (hear?.has("streamingProviders") == true) "streamingProviders" else "providers")
-        voices.readsFiles = hear == null || hear.optBoolean("ready") && hear.optString("source") == FILES || parse(hear, "mediaProviders").isNotEmpty()
         changed()
     }
     private fun parse(part: JSONObject?, key: String) = part?.optJSONArray(key).objects().filter { it.optBoolean("configured") && it.optString("id") !in listOf("", FILES) }.map { p ->
         val label = p.optString("label").replace(Regex("\\s*(Real-?time)?\\s*Transcription$", RegexOption.IGNORE_CASE), "")
         VoiceService(p.optString("id"), label.ifEmpty { p.optString("id") }, p.optJSONArray("voices").strings(), p.optString("defaultModel")) }
     private fun services(g: Gw) {
-        g.request("tts.status") { t, _ -> if (t != null) voices.tts = t.optString("provider"); changed() }
+        status(g)
         g.request("tts.providers") { t, _ ->
             if (t?.optJSONArray("providers") != null) voices.ttsServices = t.optJSONArray("providers").objects().filter { it.optBoolean("configured") }.map { VoiceService(it.optString("id"), it.optString("name").ifEmpty { it.optString("id") }, emptyList()) }
             changed()
         }
+    }
+    private fun status(g: Gw, then: () -> Unit = {}) = g.request("tts.status") { t, _ ->
+        if (t != null) {
+            voices.tts = t.optString("provider"); voices.aloud = t.optString("auto").ifEmpty { if (t.optBoolean("enabled")) "always" else "off" }
+            voices.speaks = t.optJSONArray("providerStates")?.objects()?.any { it.optBoolean("configured") } ?: voices.tts.isNotEmpty()
+        }
+        changed(); then()
     }
     /** La voz también se cambia desde otros sitios: se vuelve a mirar al abrir la app, el menú de voz o una llamada. OpenClaw tarda un poco en contarlo: por eso dos veces. */
     fun refresh(also: () -> Unit = {}) {
@@ -103,6 +109,15 @@ class OpenClawVoices(
             pets.setVoice(if (pick) Voices.TALK else "", if (pick) id else "", to); readOwn(); timer.after(40_000) { load() }; done(null)
         }
     }
+    /** Tu agente contestará con un audio cuando le mandes otro. Si nadie ha elegido servicio de voz, pone el que no pide clave: OpenClaw no lo carga hasta que su configuración lo nombra. Devuelve null si ya puede. */
+    fun answerAloud(done: (String?) -> Unit) {
+        val g = OpenClaw.owner; val raw = JSONObject(); val tts = JSONObject()
+        fun check(left: Int): Unit = status(g) { if (!voices.mute) done(null) else if (left > 0) timer.after(1500) { check(left - 1) } else done("") }
+        if (voices.aloud == "off") tts.put("auto", "inbound")
+        if (voices.tts.isEmpty()) { tts.put("provider", FREE); raw.put("plugins", JSONObject().put("entries", JSONObject().put(FREE, JSONObject().put("enabled", true)))) }
+        if (tts.length() == 0) return check(0)
+        readOwn { g.request("config.patch", JSONObject().put("raw", raw.put("tts", tts).toString()).put("baseHash", hash), 120_000) { r, e -> if (r == null) done(e?.message.orEmpty().ifEmpty { "?" }) else check(8) } }
+    }
     /** Cambia el servicio general de voz de todo tu OpenClaw. */
     fun setService(id: String, done: (String?) -> Unit) = OpenClaw.owner.request("tts.setProvider", JSONObject().put("provider", id)) { r, e ->
         if (r == null) return@request done(e?.message.orEmpty())
@@ -112,6 +127,8 @@ class OpenClawVoices(
     private companion object {
         /** Quien transcribe archivos sueltos: no sirve para una llamada. */
         const val FILES = "media-understanding"
+        /** El servicio de voz que viene con OpenClaw y no necesita clave. */
+        const val FREE = "microsoft"
         val KEYS = listOf("speakerVoiceId", "speakerVoice", "voiceId", "voice", "voiceName")
         val SHAPE = listOf("stability" to "stability", "similarityBoost" to "similarity", "style" to "style", "useSpeakerBoost" to "speakerBoost", "speed" to "speed")
     }

@@ -16,15 +16,14 @@ import org.json.JSONObject
  * - limited: leer y escribir, sin huella. Estado, widget y botón de resumen.
  * - node: por aquí llegan los avisos y las llamadas que lanza el agente.
  */
-object OpenClaw {
+object OpenClaw : Wires {
     private lateinit var app: Context
     private lateinit var settings: LinkSettings
     private val timer: Timer = AndroidTimer
-    lateinit var owner: Gw; private set
-    lateinit var limited: Gw; private set
+    override lateinit var owner: Gw; private set
+    override lateinit var limited: Gw; private set
     lateinit var node: Gw; private set
-    /** La que haya: la de propietario si está abierta. */
-    val best get() = if (owner.on) owner else limited
+    override val best get() = if (owner.on) owner else limited
     val paired get() = settings.paired()
 
     /** [linked]: una conexión ha cambiado de estado. [event]: algo que ha llegado. */
@@ -57,7 +56,7 @@ object OpenClaw {
     /** Vuelve a probar las que estén esperando. */
     fun poke() { if (pairing()) return; limited.poke(); node.poke(); owner.poke() }
     /** Abre o cierra conexiones según lo que haga falta en este momento. */
-    fun tidy() {
+    override fun tidy() {
         if (!::node.isInitialized || pairing()) return
         if (!paired) return stop()
         if (wanted) { if (limited.ident == null) limited.ident = Vault.limited(app); limited.start() } else limited.stop()

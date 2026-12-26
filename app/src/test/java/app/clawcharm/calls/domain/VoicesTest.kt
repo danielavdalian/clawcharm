@@ -18,6 +18,11 @@ class VoicesTest {
     @Test fun `la voz de tu agente se usa si las llamadas van por su servicio`() { val v = voices(own(OwnVoice.AGENT), talk = "elevenlabs"); assertEquals("V1", v.mine?.id); assertFalse(v.isTts); assertEquals(null, v.blocked) }
     @Test fun `si van por otro, se sabe que está bloqueada`() { val v = voices(own(OwnVoice.AGENT)); assertEquals(null, v.mine); assertEquals("V1", v.blocked?.id) }
     @Test fun `una voz elegida en otro servicio no se pide`() { val v = voices(settings = arrayOf("via" to "talk", "voiceid" to "X", "voicefor" to "elevenlabs")); assertEquals("", v.id); assertEquals("", v.via) }
+    @Test fun `solo se ofrece activar los audios si se sabe que no puede mandarlos`() {
+        val v = voices(); assertFalse(v.mute)
+        v.aloud = "off"; v.speaks = true; assertTrue(v.mute); v.aloud = "inbound"; assertFalse(v.mute); v.aloud = "tagged"; assertFalse(v.mute)
+        v.speaks = false; assertTrue(v.mute); v.reset(); assertFalse(v.mute)
+    }
     @Test fun `quién escucha`() {
         val v = voices(); assertEquals(null, v.ears()); v.listeners = listOf(s("openai"), s("elevenlabs")); assertEquals("elevenlabs", v.ears())
         assertEquals("openai", voices(settings = arrayOf("ears" to "openai")).also { it.listeners = v.listeners }.ears()); assertEquals(null, voices(settings = arrayOf("ears" to "phone")).also { it.listeners = v.listeners }.ears())

@@ -4,11 +4,14 @@ import android.content.Context
 import app.clawcharm.pets.domain.PetRoster
 import app.clawcharm.shared.language.Language
 import app.clawcharm.shared.language.tr
+import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.OpenClaw
 import org.json.JSONObject
 
 /** Lo que tu agente pide a este móvil con su herramienta «nodes → notify»: dejar un aviso o llamarte. */
-class AgentRequests(private val app: Context, private val pets: PetRoster, private val inCall: () -> Boolean) {
+class AgentRequests(private val app: Context, private val pets: PetRoster, private val inCall: () -> Boolean,
+    /** Es un mensaje de tu agente en una conversación del canal, que llega como aviso porque la app no tenía conexión. */
+    private val message: (from: String, text: String) -> Unit) {
     fun asked(p: JSONObject) {
         val a = runCatching { JSONObject(p.optString("paramsJSON", "{}")) }.getOrDefault(JSONObject())
         val title = a.optString("title").trim(); val body = a.optString("body").trim()
@@ -20,7 +23,8 @@ class AgentRequests(private val app: Context, private val pets: PetRoster, priva
         val o = JSONObject().put("id", p.optString("id")).put("nodeId", p.optString("nodeId")).put("ok", bad == null)
         if (bad != null) o.put("error", JSONObject().put("code", bad.first).put("message", bad.second))
         else {
-            val how = when {
+            val from = a.optString("from"); val how = when {
+                Channel.owns(from) -> { message(from, body); "notified" }
                 !rings(title) -> { Notif.info(app, title.ifEmpty { pets.name() }, body); "notified" }
                 inCall() -> { Notif.info(app, title, body); "already-in-call" }
                 else -> { Notif.ring(app, body); "ringing" }

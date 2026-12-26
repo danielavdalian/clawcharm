@@ -13,4 +13,10 @@ class AppSettings(private val s: Store) {
     fun setAskedNotif() = s.put("notif" to true)
     fun askedMic() = s.yes("mic")
     fun setAskedMic() = s.put("mic" to true)
+    /** Has dicho que ahora no quieres que tu agente te conteste con audios: no se vuelve a ofrecer en Inicio. */
+    fun noAloud() = s.yes("noaloud")
+    fun setNoAloud(v: Boolean) = s.put("noaloud" to v)
+    /** Lo mismo con el canal. */
+    fun noChannel() = s.yes("nochannel")
+    fun setNoChannel(v: Boolean) = s.put("nochannel" to v)
 }

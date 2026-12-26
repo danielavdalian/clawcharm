@@ -28,8 +28,6 @@ import app.clawcharm.calls.ui.step
 import app.clawcharm.chat.AgentWatcher
 import app.clawcharm.chat.ChatSettings
 import app.clawcharm.chat.Conversation
-import app.clawcharm.chat.FastDictation
-import app.clawcharm.chat.VoiceNotes
 import app.clawcharm.lock.Lock
 import app.clawcharm.lock.LockSettings
 import app.clawcharm.notices.AgentRequests
@@ -47,6 +45,7 @@ import app.clawcharm.shared.AppSettings
 import app.clawcharm.shared.Changes
 import app.clawcharm.shared.language.LanguageLoader
 import app.clawcharm.shared.language.tr
+import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.Gw
 import app.clawcharm.shared.openclaw.Link
 import app.clawcharm.shared.openclaw.LinkSettings
@@ -87,14 +86,23 @@ val agentDesk by lazy { OpenClawAgents(agentBook, models, agentNotes, { conversa
 val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSettings, consults, conversation) }
 
 // ---- Conversación ----
-val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
+/** El canal de la app en tu OpenClaw. */
+val channel: Channel by lazy { Channel(linkSettings, OpenClaw, timer, summary = { chatSettings.quick() }, companion = { OpenClaw.limited.ident?.id }, moved = { conversation.moved() }, changed = Changes::tell) }
+/** Este móvil se acaba de conectar y ya habla por el canal. */
+var joined = false
+/** Primera conexión: si tu OpenClaw tiene el canal, este móvil se apunta solo. Lo hace la conexión de propietario, que acabas de aprobar. */
+private fun join() {
+    if (!OpenClaw.owner.has(Channel.WHO)) return
+    OpenClaw.holding = true
+    channel.enrol { why -> OpenClaw.holding = false; OpenClaw.tidy(); joined = why == null; Changes.tell() }
+}
+val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, OpenClaw, channel, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
 /** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de dónde es si no es de este chat. */
 private fun arrived(from: String, text: String, mine: Boolean) {
     val here = from == conversation.key
     if (!MessageNotice.wanted(linkSettings.alerts(), here, Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
-    Notif.message(app, from, if (here) "" else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(lockSettings.chatAsks(), lockSettings.noticeText()))
+    Notif.message(app, from, if (here) "" else if (Channel.owns(from)) agentBook.find(MessageNotice.agentOf(from))?.label.orEmpty() else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(lockSettings.chatAsks(), lockSettings.noticeText()))
 }
-val voiceNotes by lazy { VoiceNotes(conversation, voices, timer) }
 
 // ---- Llamadas ----
 private val ownVoices by lazy { StoredOwnVoices(store) }
@@ -125,7 +133,7 @@ private val watcher = object : AgentWatcher {
     override fun heard(run: String, text: String, done: Boolean) = callEngine.heard(run, text, done)
     override fun failed(why: String, mine: Boolean) = callEngine.failed(why, mine)
 }
-private val requests by lazy { AgentRequests(app, petRoster) { calls.on } }
+private val requests by lazy { AgentRequests(app, petRoster, { calls.on }, conversation::rang) }
 
 // ---- Arranque ----
 /** Lo que hace falta antes de enseñar nada. */
@@ -139,14 +147,15 @@ fun connect() {
     OpenClaw.neededWhile(owner = true) { Screens.chat || calls.on || modelRace.running || conversation.sendingAsOwner }
     OpenClaw.hurry = { calls.on }
     Pairing.init(app, linkSettings, lockSettings,
-        paired = { voiceDesk.load(); PetService.sync(app) },
-        forgotten = { calls.end(); conversation.reset(); voices.reset() })
+        paired = { appSettings.setNoAloud(false); appSettings.setNoChannel(false); voiceDesk.load(); PetService.sync(app); join() },
+        leaving = channel::forget,
+        forgotten = { calls.end(); channel.reset(); conversation.reset(); voices.reset() })
     Changes.always = { Widgets.refreshIfChanged(app) }
     OpenClaw.start(app, linkSettings, ::linked, ::event)
 }
 private fun linked(g: Gw) {
     if (g !== OpenClaw.node && g.on) {
-        conversation.linked(g); voiceDesk.load(g); if (models.fast.isEmpty()) agentDesk.load(g)
+        conversation.linked(g); channel.linked(g, g === OpenClaw.owner); voiceDesk.load(g); if (models.fast.isEmpty()) agentDesk.load(g)
         if (g === OpenClaw.owner) { fastVoice.ready(); voiceDesk.readOwn() }
     }
     if (Pairing.active) Pairing.step()
@@ -157,7 +166,10 @@ private fun linked(g: Gw) {
 private fun event(name: String, p: JSONObject) {
     when (name) {
         "chat", "agent" -> conversation.event(name, p)
-        "talk.event" -> if (!FastDictation.event(p)) ears.event(p, callEngine)
+        "session.message" -> conversation.written(p)
+        "sessions.changed" -> conversation.rewritten(p)
+        "plugin.clawcharm.message" -> conversation.told(p)
+        "talk.event" -> ears.event(p, callEngine)
         "model-run-output" -> fastVoice.alive()
         "node.invoke.request" -> requests.asked(p)
     }

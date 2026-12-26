@@ -16,6 +16,8 @@ object MessageNotice {
         if (agent.isEmpty() || parts.size < 3 || parts[0] != "agent" || parts[1] != agent) return false
         return parts.drop(2).none { it in INTERNAL || it in SHARED }
     }
+    /** El agente de esa conversación. */
+    fun agentOf(key: String) = key.split(':').let { if (it.size > 2 && it[0] == "agent") it[1] else "" }
     /** La app por la que va esa conversación, o vacío si no es de ninguna conocida. */
     fun appOf(key: String) = APPS[key.split(':').getOrNull(2)].orEmpty()
 

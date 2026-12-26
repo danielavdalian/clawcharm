@@ -27,16 +27,18 @@ class Gw(
     /** Alguien está esperando a que vuelva: no deja pasar tanto entre intentos. */
     private val hurry: () -> Boolean = { false },
     private val onState: (Gw) -> Unit, private val onEvent: (String, JSONObject) -> Unit,
-) {
+) : Wire {
     var ident: Ident? = null
     /** Clave general del Gateway. Solo se rellena mientras se empareja y no se guarda. */
     var shared: String? = null
     var link = Link.OFF; private set
     var error: GwError? = null; private set
-    var reason = ""; private set
+    override var reason = ""; private set
     var hello: JSONObject? = null; private set
     var requestId: String? = null; private set
-    val on get() = link == Link.ON
+    override val on get() = link == Link.ON
+    override val main get() = hello?.optJSONObject("snapshot")?.optJSONObject("sessionDefaults")?.optString("mainSessionKey").orEmpty()
+    override fun has(method: String) = method in hello?.optJSONObject("features")?.optJSONArray("methods").strings()
 
     private val h = Handler(Looper.getMainLooper())
     private var ws: Ws? = null
@@ -155,9 +157,18 @@ class Gw(
         }
     }
 
-    fun request(method: String, params: JSONObject = JSONObject(), timeout: Long = 30_000, cb: Reply = { _, _ -> }) {
+    override fun request(method: String, params: JSONObject, timeout: Long, cb: Reply) {
         if (!on) { h.post { cb(null, GwError("CLOSED", tr("Sin conexión"), null, null)) }; return }
         call(method, params, timeout, cb)
+    }
+    override fun download(path: String, signed: Boolean, cb: (ByteArray?, String?) -> Unit) {
+        val uri = Address.parse(settings.host()) ?: return cb(null, tr("Sin conexión"))
+        val key = if (signed) Vault.token(app, slot)?.optString("token").orEmpty() else ""
+        Thread({
+            var why: String? = null
+            val b = try { Download.get(uri, path, key) } catch (e: Exception) { why = Ws.explain(e); null } catch (e: OutOfMemoryError) { why = tr("Respuesta demasiado grande"); null }
+            h.post { cb(b, why) }
+        }, "download").apply { isDaemon = true }.start()
     }
     private fun call(method: String, params: JSONObject, timeout: Long, cb: Reply) {
         val id = "${++seq}"

@@ -8,7 +8,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 
 > **Note:** Clawcharm gets agent names from your OpenClaw. Some screenshots say "Bruno" because that is the name of my agent; you will see the name of yours. The chat, the call and the ones that say "Nova" show example data.
 
-**Features:** [Floating pet](#floating-pet) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
+**Features:** [Floating pet](#floating-pet) · [Chat](#chat) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
 
 **Get started:** [Requirements](#requirements) · [Build](#build) · [Connect](#connect)
 
@@ -23,9 +23,21 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 Your agent lives on top of your other apps.
 
 - **Tap** to chat, **hold** to send a voice message, **drag** to move it.
-- In the chat, tap the microphone to record a voice message, then send it or discard it.
 - Its six states show what your agent is doing: relaxed, thinking, working, answering, something failed or no connection.
 - Leave the call screen and the pet keeps the call going, with its time and state.
+
+### Chat
+
+Write to your agent, or talk to it.
+
+- **Voice messages:** hold the microphone to record and release it to send. Slide up to lock it, so you can listen before sending; slide left to discard it. Your agent gets the audio itself, and you can play both your messages and its own.
+- **Voice replies:** OpenClaw ships with them turned off. After pairing, the app offers to turn them on, so that your agent answers a voice message with another one.
+
+With the [Clawcharm channel](plugin/README.md), an optional plugin for your OpenClaw, your agent also knows that you write from the app and can send you:
+
+- **Buttons**, to answer with a tap.
+- **Photos.** Tap one to see it full screen and zoom in. The chat shows a lighter copy, and **Download** saves the original, exactly as your agent has it. It may include details such as where the photo was taken.
+- **Files**, which you can save on your phone.
 
 ### Live calls
 
@@ -105,6 +117,7 @@ Two sizes for your home screen. The small one shows your pet and its state; the 
 
 - Android 10 or later.
 - An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
+- For buttons, photos and files, the [Clawcharm channel](plugin/README.md) in that OpenClaw. The app works without it.
 - Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
 
 ## Build
@@ -131,11 +144,14 @@ The APK is written to `app/build/outputs/apk/release/`.
 
 This gives the phone **owner access** to your agent, so approve only your own devices.
 
+If your OpenClaw has the [Clawcharm channel](plugin/README.md), the app turns it on in this same step. You can also install it later: the app offers it without pairing again.
+
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `app/` | The app (Kotlin, no Compose). Screen texts are in `app/src/main/assets/textos.tsv`. |
+| `plugin/` | The Clawcharm channel for OpenClaw: a plugin you install on the OpenClaw computer, with its own instructions and tests. |
 | `docs/screenshots/` | Screenshots |
 | `docs/first-prototype/` | First mock-up, with simulated replies |
 | `docs/deck/` | Initial presentation on infrastructure, security and design (Spanish) |
@@ -149,7 +165,7 @@ The code is organised by what the app does, not by technical layer. Under `app/s
 | `calls/` | Live calls: listening, turn taking, interruptions, the fast model and the voice |
 | `pets/` | Your pets, what each one has of its own, and the floating pet |
 | `agents/` | The agents in your OpenClaw: choosing, creating, renaming, deleting and who they may consult |
-| `chat/` | The conversation and voice messages |
+| `chat/` | The conversation, voice messages, buttons, photos and files |
 | `pairing/`, `lock/` | Connecting the phone, and the fingerprint, face or PIN lock |
 | `notices/`, `settings/` | Notifications, incoming calls and widgets; the settings screens |
 | `shared/` | What the rest uses: the Gateway connection, language, storage and design |

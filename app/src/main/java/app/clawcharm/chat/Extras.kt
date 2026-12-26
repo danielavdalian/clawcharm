@@ -1,0 +1,139 @@
+package app.clawcharm.chat
+
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import app.clawcharm.R
+import app.clawcharm.conversation
+import app.clawcharm.shared.design.MATCH
+import app.clawcharm.shared.design.WRAP
+import app.clawcharm.shared.design.button
+import app.clawcharm.shared.design.column
+import app.clawcharm.shared.design.dp
+import app.clawcharm.shared.design.item
+import app.clawcharm.shared.design.icon
+import app.clawcharm.shared.design.main
+import app.clawcharm.shared.design.round
+import app.clawcharm.shared.design.row
+import app.clawcharm.shared.design.text
+import app.clawcharm.shared.design.tint
+import app.clawcharm.shared.design.toast
+import app.clawcharm.shared.design.tonal
+import app.clawcharm.shared.design.weight
+import app.clawcharm.shared.language.tr
+import com.google.android.material.button.MaterialButton
+import java.nio.ByteBuffer
+
+internal fun weight(n: Long) = if (n >= 1024 * 1024) "%.1f MB".format(n / 1048576.0) else "${(n + 1023) / 1024} KB"
+/** Lo que contesta el canal cuando ya no guarda un archivo. */
+private const val GONE = "unknown file"
+
+/** Lo más larga que puede ser una foto para que cualquier móvil la pinte. */
+private const val SIDE = 8192
+/** Entre cuánto hay que dividir cada lado para no pasar de [most] puntos. Una foto entera de cámara no cabría en memoria. */
+internal fun shrink(w: Int, h: Int, most: Long): Int { var n = 1; while (w.toLong() * h / (n * n) > most || maxOf(w, h) / n > SIDE) n *= 2; return n }
+
+/** Las fotos de tu agente. Solo en memoria y con el chat abierto: al cerrarlo se olvidan. */
+object Pictures {
+    private val kept = LinkedHashMap<String, Bitmap>()
+    /** Los archivos tal como llegaron: así, verlos en grande o descargarlos no los trae otra vez. */
+    private val files = LinkedHashMap<String, ByteArray>()
+    private const val KEEP = 48 * 1024 * 1024; private const val SMALL = 2_400_000L; private const val BIG = 12_000_000L
+    private val main = Handler(Looper.getMainLooper())
+    private var turn = 0
+    fun close() { turn++; kept.clear(); files.clear() }
+    fun load(f: Attached, done: (Bitmap?) -> Unit) {
+        kept[f.id]?.let { return done(it) }
+        draw(f, SMALL) { p -> if (p != null) { kept[f.id] = p; while (kept.size > 1 && kept.values.sumOf { it.byteCount } > KEEP) kept.remove(kept.keys.first()) }; done(p) }
+    }
+    /** Con todo el detalle que cabe en memoria, para verla en grande. No se guarda. */
+    fun whole(f: Attached, done: (Bitmap?) -> Unit) = draw(f, BIG, done)
+    /** El archivo, sin volver a traerlo si ya está. */
+    fun file(f: Attached, done: (ByteArray?, String?) -> Unit) {
+        files[f.id]?.let { return done(it, null) }
+        val t = turn
+        conversation.fetchFile(f.id) { b, why -> if (b != null && t == turn && f.kind == "image") { files[f.id] = b; while (files.size > 1 && files.values.sumOf { it.size } > KEEP / 2) files.remove(files.keys.first()) }; done(b, why) }
+    }
+    private fun draw(f: Attached, most: Long, done: (Bitmap?) -> Unit) {
+        val t = turn
+        file(f) { b, _ -> if (b == null) return@file done(null)
+            Thread({ val p = runCatching { open(b, most) }.getOrNull(); main.post { if (t == turn) done(p) } }, "picture").apply { isDaemon = true }.start() }
+    }
+    /** ImageDecoder endereza las fotos de cámara, que suelen venir tumbadas. */
+    private fun open(b: ByteArray, most: Long) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(b))) { d, i, _ -> d.setTargetSampleSize(shrink(i.size.width, i.size.height, most)) }
+}
+
+/** Lo que tu agente añade a un mensaje: textos, botones, fotos y archivos. [wide]: lo ancho que puede ser. [pretty]: da formato a un texto. */
+class Extras(private val c: Context, private val wide: Int, private val pretty: (String) -> CharSequence) {
+    /** Cambia cuando hay que volver a dibujarlo. */
+    fun mark(m: Msg) = m.kept.joinToString { "${it.id}/${conversation.chosen(it)}/${it.answer?.n}" }
+
+    fun of(k: Kept): List<View> = k.blocks.mapNotNull { b -> when (b.type) {
+        "text" -> c.text("", 16f, R.color.on).apply { text = pretty(b.text); maxWidth = wide; setTextIsSelectable(true); setLinkTextColor(c.getColor(R.color.primary)) }
+        "context" -> c.text("", 13f).apply { text = pretty(b.text); maxWidth = wide; setLinkTextColor(c.getColor(R.color.primary)) }
+        "divider" -> View(c).apply { setBackgroundColor(c.getColor(R.color.line)); layoutParams = LinearLayout.LayoutParams(wide, c.dp(1)) }
+        "buttons" -> buttons(k, b.buttons)
+        else -> null
+    } } + k.files.mapNotNull { f -> when (f.kind) { "audio" -> null; "image" -> picture(f); else -> file(f) } }
+
+    /** Se contesta una vez: al elegir, los demás se apagan y el elegido queda marcado. Los enlaces siguen abiertos. */
+    private fun buttons(k: Kept, l: List<Choice>): View {
+        val now = conversation.chosen(k); val sent = k.answer != null
+        val all = l.map { b ->
+            val mine = now == b.n
+            val s = if (!mine) b.label else if (sent) "✓ " + b.label else b.label + " …"
+            val v: MaterialButton = if (b.style == "primary") c.main(s) { tap(k, b) } else if (b.style == "success") c.button(s) { tap(k, b) } else if (b.style == "danger") c.button(s, R.color.pc, R.color.onpc) { tap(k, b) } else c.tonal(s) { tap(k, b) }
+            v.apply { isEnabled = b.url.isNotEmpty() || now == null; if (mine) { contentDescription = if (sent) tr("Has elegido: %s", b.label) else tr("Enviando"); setTextColor(c.getColor(R.color.on)); backgroundTintList = c.tint(R.color.surface) } }
+        }
+        val side = all.size == 2 && l.all { it.label.length <= 12 }
+        return (if (side) c.row(*all.map { it.weight() }.toTypedArray(), gap = 8) else c.column(*all.toTypedArray(), gap = 8)).apply { layoutParams = LinearLayout.LayoutParams(wide, WRAP) }
+    }
+    private fun tap(k: Kept, b: Choice) {
+        if (b.url.isEmpty()) return conversation.press(k, b)
+        try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(b.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) { c.toast(tr("No hay ninguna app para abrirlo.")) }
+    }
+
+    private fun picture(f: Attached): View = ImageView(c).apply {
+        adjustViewBounds = true; maxHeight = c.dp(320); maxWidth = wide; minimumHeight = c.dp(96); minimumWidth = c.dp(96); background = c.round(R.color.sc, 16); clipToOutline = true; contentDescription = tr("Foto: %s", f.name)
+        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+        // Si no ha llegado, tocarla lo intenta otra vez.
+        fun load() { Pictures.load(f) { b ->
+            if (b != null) { scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(b); setOnClickListener { see(f) } } else { scaleType = ImageView.ScaleType.CENTER; setImageResource(R.drawable.i_close); setOnClickListener { load() } }
+        } }
+        load()
+    }
+    private var viewer: Viewer? = null
+    private fun see(f: Attached) { close(); viewer = Viewer(c, f, ::save).apply { show() } }
+    /** Al salir del chat no puede quedarse una foto delante. */
+    fun close() { viewer?.close(); viewer = null }
+    private fun file(f: Attached): View = c.item(f.name, c.text(weight(f.size) + " · " + tr("Toca para guardarlo"), 13f), R.drawable.i_list, end = c.icon(R.drawable.i_save)) { save(f) }.apply { background = c.round(R.color.surface, 16); layoutParams = LinearLayout.LayoutParams(wide, WRAP) }
+
+    /** Lo deja en Descargas, solo si lo pides: allí ya no lo protege la huella. De una foto, la original. */
+    private fun save(f: Attached, step: (Int) -> Unit = {}, done: () -> Unit = {}) {
+        c.toast(tr("Descargando")); val app = c.applicationContext
+        val whole = f.original ?: return Pictures.file(f) { b, why -> write(app, f, b, why, f.kind == "image" && !f.whole, done) }
+        conversation.fetchFile(whole.id, step) { b, why ->
+            if (b == null && why == GONE) Pictures.file(f) { small, no -> write(app, f, small, no, true, done) } else write(app, whole, b, why, false, done)
+        }
+    }
+    /** [less]: puede no ser la original, y hay que decirlo. */
+    private fun write(app: Context, f: Attached, b: ByteArray?, why: String?, less: Boolean, done: () -> Unit) {
+        if (b == null) { done(); return app.toast(why ?: tr("Respuesta no válida")) }
+        Thread({
+            val ok = runCatching { val r = app.contentResolver
+                val at = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, f.name); put(MediaStore.Downloads.MIME_TYPE, f.mime) })!!
+                try { r.openOutputStream(at)!!.use { it.write(b) } } catch (e: Exception) { r.delete(at, null, null); throw e } }.isSuccess
+            Handler(Looper.getMainLooper()).post { done(); app.toast(if (!ok) tr("No se ha podido guardar.") else if (less) tr("Guardada, pero puede ser una copia reducida.") else tr("Guardado en Descargas: %s", f.name)) }
+        }, "save").start()
+    }
+}

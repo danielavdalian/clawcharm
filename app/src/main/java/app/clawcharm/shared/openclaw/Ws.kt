@@ -17,6 +17,18 @@ import java.util.concurrent.Executors
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+internal fun port(url: URI) = if (url.port > 0) url.port else if (url.scheme == "wss") 443 else 80
+/** Conecta con esa dirección, cifrando si es «wss». [made] recibe cada conexión en cuanto existe, para poder cortarla mientras tanto. */
+internal fun dial(url: URI, made: (Socket) -> Unit = {}): Socket {
+    val host = url.host.removeSurrounding("[", "]")
+    val s = Socket(); made(s)
+    s.tcpNoDelay = true; s.connect(InetSocketAddress(host, port(url)), 8000); s.soTimeout = 15_000
+    if (url.scheme != "wss") return s
+    val t = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(s, host, port(url), true) as SSLSocket; made(t)
+    t.sslParameters = t.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+    t.startHandshake(); return t
+}
+
 /** Cliente WebSocket mínimo (RFC 6455): solo texto, sin extensiones. Los avisos llegan en su propio hilo. */
 class Ws(private val url: URI, private val onText: (String) -> Unit, private val onClosed: (String) -> Unit) {
     private val out = Executors.newSingleThreadExecutor { Thread(it, "ws-out").apply { isDaemon = true } }
@@ -32,30 +44,13 @@ class Ws(private val url: URI, private val onText: (String) -> Unit, private val
         if (!told) onClosed(why)
     }, "ws-in").apply { isDaemon = true }.start() }
 
-    private fun explain(e: Exception) = when (e) {
-        is java.net.UnknownHostException -> tr("No encuentro esa dirección")
-        is java.net.SocketTimeoutException -> tr("Tu equipo no responde")
-        is java.net.ConnectException, is java.net.NoRouteToHostException -> tr("No llego a tu equipo")
-        is javax.net.ssl.SSLException -> tr("La conexión segura no es válida")
-        else -> e.message ?: tr("Se cortó la conexión")
-    }
-
     private fun run() {
-        val tls = url.scheme == "wss"
-        val port = if (url.port > 0) url.port else if (tls) 443 else 80
-        val host = url.host.removeSurrounding("[", "]")
-        var s = Socket(); sock = s
-        s.tcpNoDelay = true; s.connect(InetSocketAddress(host, port), 8000); s.soTimeout = 15_000
-        if (tls) {
-            s = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(s, host, port, true); sock = s
-            (s as SSLSocket).sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-            s.startHandshake()
-        }
+        val s = dial(url) { sock = it }
         if (closed) return
         os = s.getOutputStream()
         val key = Base64.encodeToString(ByteArray(16).also(rnd::nextBytes), Base64.NO_WRAP)
         val path = (url.rawPath?.ifEmpty { "/" } ?: "/") + (url.rawQuery?.let { "?$it" } ?: "")
-        os.write(("GET $path HTTP/1.1\r\nHost: ${url.host}:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        os.write(("GET $path HTTP/1.1\r\nHost: ${url.host}:${port(url)}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n").toByteArray()); os.flush()
         val ins = DataInputStream(BufferedInputStream(s.getInputStream(), 32 * 1024))
         val head = line(ins)
@@ -114,5 +109,15 @@ class Ws(private val url: URI, private val onText: (String) -> Unit, private val
     fun close() { closed = true; shut() }
     private fun shut() { closed = true; out.shutdown(); Thread { runCatching { sock?.close() } }.start() }
 
-    private companion object { const val MAX = 40L * 1024 * 1024 }
+    companion object {
+        private const val MAX = 40L * 1024 * 1024
+        /** Por qué ha fallado, dicho para quien usa la app. */
+        fun explain(e: Exception) = when (e) {
+            is java.net.UnknownHostException -> tr("No encuentro esa dirección")
+            is java.net.SocketTimeoutException -> tr("Tu equipo no responde")
+            is java.net.ConnectException, is java.net.NoRouteToHostException -> tr("No llego a tu equipo")
+            is javax.net.ssl.SSLException -> tr("La conexión segura no es válida")
+            else -> e.message ?: tr("Se cortó la conexión")
+        }
+    }
 }

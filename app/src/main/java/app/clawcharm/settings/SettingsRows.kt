@@ -9,6 +9,7 @@ import app.clawcharm.agents.ui.AgentRows
 import app.clawcharm.appSettings
 import app.clawcharm.calls.ui.CallRows
 import app.clawcharm.calls.ui.VoiceRows
+import app.clawcharm.channel
 import app.clawcharm.chatSettings
 import app.clawcharm.consults
 import app.clawcharm.conversation
@@ -22,9 +23,12 @@ import app.clawcharm.petSettings
 import app.clawcharm.pets.adapters.PetService
 import app.clawcharm.pets.domain.Part
 import app.clawcharm.shared.design.item
+import app.clawcharm.shared.design.toast
+import app.clawcharm.shared.design.text
 import app.clawcharm.shared.language.Language
 import app.clawcharm.shared.language.tr
 import app.clawcharm.shared.openclaw.OpenClaw
+import app.clawcharm.voices
 
 /** Los ajustes de la app, juntados de cada función: los de la mascota que llevas, los generales y los del móvil. */
 class SettingsRows(private val a: MainActivity) {
@@ -61,10 +65,15 @@ class SettingsRows(private val a: MainActivity) {
         r.allRow(tr("Instrucciones para el modelo rápido"), { call.brief(petSettings.lightHow()) }, R.drawable.i_list) { call.lightHow() },
         r.allRow(tr("Idioma de la llamada"), { call.spoken(petSettings.talkLang()) }, R.drawable.i_globe) { call.talk() })
 
-    fun connection(host: () -> Unit, forget: () -> Unit): Array<View> = arrayOf(
+    /** [aloud]: que tu agente conteste con audios. La fila sobra si ya lo hace. [line]: el canal de la app. */
+    fun connection(host: () -> Unit, forget: () -> Unit, aloud: () -> Unit, line: ChannelCard): Array<View> = arrayOf(
         r.line(tr("Dirección de tu OpenClaw"), { linkSettings.host() }, R.drawable.i_home) { host() },
+        r.line(tr("Canal de Clawcharm"), line::now, R.drawable.i_chat) { line.open() },
         r.line(tr("Conectores"), { if (asking) tr("Preguntando a tu OpenClaw") else tr("Canales, habilidades y complementos de tu OpenClaw.") }, R.drawable.i_grid) { if (!asking) connectors.open { asking = it; r.refresh() } },
+        r.onlyIf({ OpenClaw.paired && voices.mute }, a.item(tr("Audios de tu agente"), a.text(tr("Apagados en tu OpenClaw. Toca para activarlos."), 14f), R.drawable.i_vol) { aloud() }),
         a.item(tr("Desconectar este móvil"), icon = R.drawable.i_unlink) { forget() })
+    fun withOwner(title: String, go: (end: () -> Unit) -> Unit) = r.withOwner(title, go)
+    fun request(text: String) = connectors.request(text)
     private var asking = false
     fun alerts(home: Boolean) = r.switch(tr("Mi agente puede avisarme y llamarme"), if (home) tr("Puede avisarte o llamarte cuando tenga algo que decirte.") else "", if (home) 0 else R.drawable.i_bell, { linkSettings.alerts() }) { linkSettings.setAlerts(it); OpenClaw.tidy(); PetService.sync(a); a.refresh() }
     /** Encenderlo destapa lo que guarda la huella, así que la pide. Si el chat no la pide, el texto ya se ve y la fila sobra. */
@@ -73,7 +82,10 @@ class SettingsRows(private val a: MainActivity) {
 
     fun widgetRows(): Array<View> = arrayOf(
         r.switch(tr("Mostrar el texto de la respuesta en el widget"), icon = R.drawable.i_chat, now = { petLook.widgetText() }) { petLook.setWidgetText(it); Widgets.refresh(a) },
-        r.line(tr("Mensaje que envía el botón Resumen"), { chatSettings.quick() }, R.drawable.i_list) { r.write(tr("Mensaje que envía el botón Resumen"), "", chatSettings.quick(), tr("Guardar"), 3) { chatSettings.setQuick(it); r.refresh() } })
+        r.line(tr("Mensaje que envía el botón Resumen"), { chatSettings.quick() }, R.drawable.i_list) { r.write(tr("Mensaje que envía el botón Resumen"), "", chatSettings.quick(), tr("Guardar"), 3) { chatSettings.setQuick(it); r.refresh(); keepSummary() } })
+    /** Con el canal, el resumen se pide sin huella pero su texto lo guarda tu OpenClaw: cambiarlo sí la necesita. */
+    private fun keepSummary() { if (!channel.on) return
+        r.withOwner(tr("Mensaje que envía el botón Resumen")) { end -> channel.saveSummary { why -> end(); if (why != null) a.toast(tr("Tu OpenClaw no lo ha cambiado: %s", why)) } } }
     fun language() = r.line(tr("Idioma de la app"), { langName(appSettings.uiLang()) }, R.drawable.i_globe) { langs(tr("Idioma de la app"), appSettings.uiLang()) { appSettings.setUiLang(it); changedLanguage() } }
     fun langName(c: String) = if (c.isEmpty()) tr("El del móvil") else Language.name(c)
     private fun langs(title: String, now: String, set: (String) -> Unit) = r.pick(title, listOf("") + Language.CODES, now, ::langName, set = set)

@@ -1,11 +1,16 @@
 package app.clawcharm.chat
 
 import app.clawcharm.FakeTimer
+import app.clawcharm.FakeWires
 import app.clawcharm.Pets
 import app.clawcharm.agents.domain.Agent
 import app.clawcharm.agents.domain.AgentBook
 import app.clawcharm.agents.domain.AgentNotes
 import app.clawcharm.pets.domain.Mood
+import app.clawcharm.shared.openclaw.Channel
+import app.clawcharm.shared.openclaw.GwError
+import app.clawcharm.shared.openclaw.LinkSettings
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +22,9 @@ class ConversationTest {
     private val pets = Pets()
     private val book = AgentBook(pets.settings, AgentNotes(pets.store)).also { it.arrived(listOf(Agent("main", "Marina", "")), "main", "") }
     private val told = ArrayList<Triple<String, String, Boolean>>()
-    private val talk = Conversation(pets.settings, book, ChatSettings(pets.store) { false }, FakeTimer(), { false }, { it() }, {}, { from, text, mine -> told += Triple(from, text, mine) }).also {
+    private val timer = FakeTimer(); private val net = FakeWires()
+    private val channel = Channel(LinkSettings(pets.store), net, timer, { "Resumen" }, { "b" }, { talk.moved() }, {})
+    private val talk: Conversation = Conversation(pets.settings, book, ChatSettings(pets.store) { false }, net, channel, timer, { false }, { it() }, {}, { from, text, mine -> told += Triple(from, text, mine) }).also {
         it.watcher = object : AgentWatcher {
             override fun mood(m: Mood) {}
             override fun heard(run: String, text: String, done: Boolean) {}
@@ -43,5 +50,142 @@ class ConversationTest {
         for ((i, k) in listOf("agent:main:telegram:group:-1", "agent:main:cron:diario", "agent:otro:telegram:direct:1").withIndex()) chat(k, "g$i", 1, "final", "Hola")
         chat("agent:main:telegram:direct:123", "s1", 1, "final", "NO_REPLY"); chat("main", "s2", 1, "final", "HEARTBEAT_OK")
         assertTrue(told.isEmpty()); assertTrue(talk.messages.isEmpty())
+    }
+
+    private fun audio(id: String, ms: Int = 0) = JSONObject().put("type", "audio").put("artifactId", id).put("url", "/api/chat/media/outgoing/x/y/full").put("mimeType", "audio/mpeg").apply { if (ms > 0) put("durationMs", ms) }
+    private fun final(from: String, run: String, vararg blocks: JSONObject) = talk.event("chat", JSONObject().put("sessionKey", from).put("runId", run).put("seq", 9).put("state", "final")
+        .put("message", JSONObject().put("role", "assistant").put("content", JSONArray(blocks.toList()))))
+    private fun words(s: String) = JSONObject().put("type", "text").put("text", s)
+
+    @Test fun `una respuesta que es solo un audio se queda y avisa`() {
+        chat("main", "r1", 1, "status", ""); final("main", "r1", words("Audio reply"), audio("a1", 65_000))
+        val m = talk.messages.single(); assertEquals("", m.text); assertEquals("a1", m.clips.single().id); assertEquals(65_000L, m.clips.single().ms)
+        assertEquals(1, told.size); assertTrue(told[0].second.endsWith("1:05")); assertTrue(talk.unread); assertFalse(talk.busy)
+        final("agent:main:telegram:direct:123", "r2", audio("a2")); assertEquals(2, told.size); assertEquals(1, talk.messages.size)
+    }
+    @Test fun `el texto que se estaba escribiendo recibe su audio`() {
+        chat("main", "r1", 1, "delta", "Ho"); final("main", "r1", words("Hola"), audio("a1"), audio("a2"))
+        val m = talk.messages.single(); assertEquals("Hola", m.text); assertEquals(listOf("a1", "a2"), m.clips.map { it.id }); assertEquals("Hola", told.single().second)
+    }
+    @Test fun `el historial enseña los audios de tu agente y no inventa los que no se pueden pedir`() {
+        fun say(vararg b: JSONObject) = JSONObject().put("role", "assistant").put("content", JSONArray(b.toList()))
+        val file = JSONObject().put("type", "attachment").put("attachment", JSONObject().put("kind", "audio").put("artifactId", "a2").put("url", "/x"))
+        val local = JSONObject().put("type", "attachment").put("attachment", JSONObject().put("kind", "audio").put("url", "/home/x/voz.mp3"))
+        val image = JSONObject().put("type", "image").put("artifactId", "i1")
+        val r = History.read(JSONArray().put(say(words("Hola"), audio("a1"))).put(say(file)).put(say(words("Mira"), local, image)).put(say(image))).messages
+        assertEquals(listOf("Hola", "", "Mira"), r.map { it.text }); assertEquals(listOf(listOf("a1"), listOf("a2"), emptyList()), r.map { m -> m.clips.map { it.id } })
+    }
+
+    private fun file(name: String, field: String = "url", type: String = "audio/ogg") = JSONObject().put(field, name).put("contentType", type).put("durationMs", 5761)
+    private fun you(text: String, key: String, vararg files: JSONObject) = JSONObject().put("role", "user").put("content", text)
+        .put("__openclaw", JSONObject().put("media", JSONArray(files.toList())).apply { if (key.isNotEmpty()) put("idempotencyKey", key) })
+    private fun read(vararg m: JSONObject) = History.read(JSONArray(m.toList())).messages
+
+    @Test fun `un audio tuyo se puede volver a pedir y conserva el nombre con el que salió`() {
+        val m = read(you("", "k1:user", file("media://inbound/nota---1.ogg"))).single(); val c = m.clips.single()
+        assertTrue(m.mine); assertEquals("", m.text); assertEquals(Clip.sent("k1"), c.id); assertEquals("media://inbound/nota---1.ogg", c.at); assertEquals(5761L, c.ms); assertTrue(c.mine)
+        // De otro chat puede venir sin nombre de envío, o con más de uno.
+        assertEquals(1, read(you("", "", file("media://inbound/x.ogg", "path"))).single().clips.size)
+        assertEquals(2, read(you("Dos", "k2:user", file("media://inbound/a.ogg"), file("media://inbound/b.ogg"))).single().clips.map { it.id }.toSet().size)
+    }
+    @Test fun `de lo tuyo solo se piden audios guardados en tu OpenClaw`() {
+        assertTrue(read(you("Mira", "k1:user", file("media://inbound/foto.jpg", type = "image/jpeg"))).single().clips.isEmpty())
+        val m = read(you("", "k2:user", file("/home/x/nota.ogg", "path"))).single(); assertTrue(m.clips.isEmpty()); assertTrue(m.text.endsWith("0:05"))
+    }
+    @Test fun `el audio y lo que ha entendido tu OpenClaw son un solo mensaje, y se puede escuchar`() {
+        val heard = "[Audio]\nTranscript:\nHola"
+        for (l in listOf(read(you("", "k1:user", file("media://inbound/a.ogg")), you(heard, "k3")), read(you("", "k1:user", file("media://inbound/a.ogg")), you(heard, "k3", file("media://inbound/a.ogg"))))) {
+            val m = l.single(); assertTrue(m.text.endsWith("Hola")); assertEquals("media://inbound/a.ogg", m.clips.single().at) }
+        // Dos audios seguidos no se confunden.
+        assertEquals(2, read(you("", "k1:user", file("media://inbound/a.ogg")), you(heard, "k3", file("media://inbound/b.ogg"))).size)
+    }
+
+    // ---- Por el canal ----
+    private val K = "agent:main:clawcharm:direct:owner"
+    /** Ya apuntado y con las dos conexiones abiertas. */
+    private fun line() { LinkSettings(pets.store).setChannel("agent:{agent}:clawcharm:direct:owner", "main"); net.owner.answers["clawcharm.send"] = { JSONObject().put("runId", it.getString("idempotencyKey")).put("sessionKey", K) }
+        talk.linked(net.owner); talk.linked(net.limited); assertEquals(K, talk.key) }
+    private fun card(id: String, vararg l: String, own: Boolean = true) = JSONObject().put("id", id).put("sessionKey", K).put("at", 5L).put("text", "¿Sigo?").put("own", own)
+        .put("blocks", JSONArray().put(JSONObject().put("type", "buttons").put("buttons", JSONArray(l.mapIndexed { i, s -> JSONObject().put("n", i).put("label", s) }))))
+
+    @Test fun `por el canal se escribe con su método, y cada mascota con su agente`() {
+        line(); talk.send("Hola"); val p = net.owner.last("clawcharm.send").params
+        assertEquals("Hola", p.getString("message")); assertEquals("main", p.getString("agentId")); assertEquals(3, p.length()); assertTrue(net.owner.all("chat.send").isEmpty())
+        assertEquals(p.getString("idempotencyKey"), talk.run); assertTrue(talk.isMine(talk.run!!))
+        pets.settings.setAgent("luna"); talk.follow(); assertEquals("agent:luna:clawcharm:direct:owner", talk.key); talk.send("Hola"); assertEquals("luna", net.owner.last("clawcharm.send").params.getString("agentId"))
+    }
+    @Test fun `sin el canal se escribe como siempre`() {
+        talk.linked(net.owner); assertEquals("agent:main:main", talk.key); talk.send("Hola"); assertEquals("agent:main:main", net.owner.last("chat.send").params.getString("sessionKey")); assertTrue(net.owner.all("clawcharm.send").isEmpty()); assertTrue(net.owner.all("clawcharm.outbox").isEmpty())
+    }
+    @Test fun `la conexión sin huella solo pide el resumen, sin mandar texto`() {
+        line(); talk.summary {}; val a = net.limited.last("clawcharm.summary"); assertEquals(setOf("agentId", "idempotencyKey"), a.params.keys().asSequence().toSet())
+        a.cb(null, GwError("FORBIDDEN", "no", null, null)); timer.run(300_000); assertTrue(net.limited.all("chat.send").isEmpty()); assertTrue(net.owner.all("chat.send").isEmpty()); assertTrue(talk.messages.last().local)
+    }
+    @Test fun `si el canal falla no se escribe como la web, y lo que se repite lleva la misma clave`() {
+        line(); net.owner.answers.remove("clawcharm.send"); talk.send("Hola")
+        net.owner.last("clawcharm.send").cb(null, GwError("INVALID_REQUEST", "unknown method: clawcharm.send", null, null)); timer.run(5000); net.owner.last("clawcharm.send").cb(null, GwError("TIMEOUT", "", null, null)); timer.run(5000); net.owner.last("clawcharm.send").cb(null, GwError("CLOSED", "", null, null)); timer.run(5000)
+        assertEquals(4, net.owner.all("clawcharm.send").size); assertEquals(1, net.owner.all("clawcharm.send").map { it.params.getString("idempotencyKey") }.toSet().size)
+        net.owner.last("clawcharm.send").cb(null, GwError("FORBIDDEN", "no", null, null)); timer.run(60_000); assertEquals(4, net.owner.all("clawcharm.send").size); assertTrue(net.owner.all("chat.send").isEmpty()); assertFalse(talk.sending)
+    }
+    @Test fun `un mensaje enviado mientras OpenClaw arranca espera a que esté listo`() {
+        line(); val ok = net.owner.answers.getValue("clawcharm.send"); net.owner.answers["clawcharm.send"] = { GwError("UNAVAILABLE", "unavailable during gateway startup", JSONObject().put("reason", "startup-sidecars"), 500) }
+        talk.send("Hola"); timer.run(35_000); assertTrue(talk.sending); assertTrue(talk.messages.none { it.local }); net.owner.answers["clawcharm.send"] = ok; timer.run(5000)
+        assertFalse(talk.sending); assertTrue(talk.messages.none { it.local }); assertEquals(1, net.owner.all("clawcharm.send").map { it.params.getString("idempotencyKey") }.toSet().size); assertTrue(net.owner.all("chat.send").isEmpty())
+    }
+    @Test fun `si desinstalas el complemento, lo dice, y lo siguiente va como la web`() {
+        line(); val gone = GwError("INVALID_REQUEST", "unknown method", null, null); net.owner.answers["clawcharm.send"] = { gone }; net.owner.answers[Channel.WHO] = { gone }
+        talk.send("Hola"); timer.run(120_000); assertTrue(net.owner.all("chat.send").isEmpty()); assertEquals("agent:main:main", talk.key); assertFalse(talk.sending); assertTrue(talk.messages.last().local); assertTrue(talk.error.isNotEmpty())
+        assertEquals(listOf("Hola"), talk.messages.filter { it.mine }.map { it.text })
+        talk.send("Otra"); assertEquals("Otra", net.owner.last("chat.send").params.getString("message")); assertEquals("agent:main:main", net.owner.last("chat.send").params.getString("sessionKey"))
+    }
+    @Test fun `la respuesta a un mensaje en cola se ve y se avisa una vez, llegue antes el texto o lo del canal`() {
+        fun part(id: String, run: String) = JSONObject().put("id", id).put("sessionKey", K).put("at", 5L).put("text", "Hola").put("runId", run)
+        line(); chat(K, "r1", 1, "delta", "Ho"); chat(K, "r1", 2, "final", "Hola"); talk.told(part("a", "r1")); assertEquals("Hola", talk.messages.single().text); assertEquals(1, told.size)
+        chat(K, "r2", 1, "delta", "Ho"); talk.told(part("b", "r2")); chat(K, "r2", 2, "final", "Hola"); assertEquals(listOf("Hola", "Hola"), talk.messages.map { it.text }); assertEquals(2, told.size)
+        talk.told(part("c", "r3")); chat(K, "r3", 1, "delta", "Ho"); chat(K, "r3", 2, "final", "Hola"); assertEquals(3, talk.messages.size); assertEquals("Hola", talk.messages.last().text)
+    }
+    @Test fun `las llamadas siguen en la misma conversación`() {
+        line(); talk.send("Hola", voice = true); val p = net.owner.last("chat.send").params; assertEquals(K, p.getString("sessionKey")); assertTrue(p.getBoolean("useTalkSettings"))
+    }
+    @Test fun `las dos conexiones piden que se les cuente lo del canal, y solo la de propietario lo de siempre`() {
+        fun subs(w: app.clawcharm.FakeWire) = w.all("sessions.messages.subscribe").map { it.params.getString("key") }
+        talk.linked(net.limited); talk.linked(net.owner); assertTrue(subs(net.limited).isEmpty()); assertEquals(listOf("agent:main:main"), subs(net.owner))
+        line(); assertEquals(listOf(K), subs(net.limited)); LinkSettings(pets.store).setChannel("", ""); talk.follow(); assertEquals(K, net.limited.last("sessions.messages.unsubscribe").params.getString("key")); assertEquals(1, subs(net.limited).size)
+    }
+    @Test fun `un mensaje con botones entra una vez, avisa y se contesta una sola vez`() {
+        line(); repeat(2) { talk.told(card("m1", "Sí", "No")) }; assertEquals(1, talk.messages.size); assertEquals(listOf(Triple(K, "¿Sigo?", false)), told); assertTrue(talk.unread)
+        val k = talk.messages.single().kept.single(); val b = k.blocks[0].buttons; talk.press(k, b[0]); talk.press(k, b[0]); talk.press(k, b[1]); assertEquals(1, net.owner.all("clawcharm.press").size); assertEquals(0, talk.chosen(k)); assertTrue(talk.sendingAsOwner)
+        // Se corta la red: se repite con la misma clave.
+        net.owner.last("clawcharm.press").cb(null, GwError("CLOSED", "", null, null)); timer.run(3000); assertEquals(2, net.owner.all("clawcharm.press").size); assertEquals(1, net.owner.all("clawcharm.press").map { it.params.getString("idempotencyKey") }.toSet().size)
+        net.owner.last("clawcharm.press").cb(JSONObject().put("runId", "press:m1").put("answer", JSONObject().put("n", 0).put("label", "Sí")), null)
+        assertEquals("Sí", k.answer!!.label); assertEquals("press:m1", talk.run); talk.press(k, b[1]); assertEquals(2, net.owner.all("clawcharm.press").size); assertTrue(net.limited.all("clawcharm.press").isEmpty())
+    }
+    @Test fun `contestado desde otro móvil, aquí también queda contestado`() {
+        line(); talk.told(card("m1", "Sí", "No")); talk.told(JSONObject().put("id", "m1").put("sessionKey", K).put("answer", JSONObject().put("n", 1).put("label", "No"))); val k = talk.messages.single().kept.single(); assertEquals(1, talk.chosen(k)); talk.press(k, k.blocks[0].buttons[0]); assertTrue(net.owner.all("clawcharm.press").isEmpty())
+    }
+    @Test fun `si la respuesta no llega se puede volver a pulsar`() {
+        line(); talk.told(card("m1", "Sí")); val k = talk.messages.single().kept.single(); talk.press(k, k.blocks[0].buttons[0]); net.owner.last("clawcharm.press").cb(null, GwError("UNAVAILABLE", "x", null, null)); assertEquals(null, talk.chosen(k)); assertFalse(talk.sending); talk.press(k, k.blocks[0].buttons[0]); assertEquals(2, net.owner.all("clawcharm.press").size)
+    }
+    @Test fun `una orden contesta y no deja a tu agente pensando`() {
+        line(); talk.send("/status"); val run = talk.run!!; talk.told(JSONObject().put("id", "s1").put("sessionKey", K).put("at", 5L).put("text", "Todo bien").put("runId", run).put("said", "/status")); talk.told(JSONObject().put("runId", run).put("sessionKey", K).put("settled", true)); timer.run(2000)
+        assertEquals(listOf("/status", "Todo bien"), talk.messages.map { it.text }); assertFalse(talk.busy)
+        // Aunque lo cuente antes de confirmar que ha llegado.
+        net.owner.answers.remove("clawcharm.send"); talk.send("/think high"); val a = net.owner.last("clawcharm.send"); val r = a.params.getString("idempotencyKey"); talk.told(JSONObject().put("runId", r).put("sessionKey", K).put("settled", true)); a.cb(JSONObject().put("runId", r).put("sessionKey", K), null); timer.run(2000); assertFalse(talk.busy)
+    }
+    @Test fun `la voz de una respuesta se une a ella y no avisa dos veces`() {
+        line(); val voice = JSONObject().put("id", "v1").put("sessionKey", K).put("at", 5L).put("text", "Hola").put("runId", "r1").put("files", JSONArray().put(JSONObject().put("id", "f1").put("name", "voz.mp3").put("kind", "audio")))
+        chat(K, "r1", 1, "delta", "Ho"); talk.told(voice); chat(K, "r1", 2, "final", "Hola"); val m = talk.messages.single(); assertEquals("Hola", m.text); assertEquals("f1", m.sounds.single().file); assertEquals(1, told.size)
+    }
+    @Test fun `un mensaje de otro de tus agentes avisa sin entrar en este chat`() {
+        line(); talk.told(card("m1", "Sí").put("sessionKey", "agent:luna:clawcharm:direct:owner")); assertEquals("agent:luna:clawcharm:direct:owner", told.single().first); assertTrue(talk.messages.isEmpty())
+    }
+    @Test fun `al abrir el chat, los botones siguen ahí`() {
+        line(); net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray().put(card("m1", "Sí", "No").put("answer", JSONObject().put("n", 1).put("label", "No")))) }
+        net.owner.answers["chat.history"] = { JSONObject().put("messages", JSONArray().put(JSONObject().put("role", "assistant").put("provider", "openclaw").put("model", "delivery-mirror").put("content", "¿Sigo?").put("timestamp", 40L))) }
+        talk.loadHistory(); val k = talk.messages.single().kept.single(); assertEquals(1, talk.chosen(k)); assertEquals("¿Sigo?", talk.messages.single().text)
+    }
+    @Test fun `un archivo llega a trozos`() {
+        line(); val all = ByteArray(1000) { it.toByte() }; net.owner.answers["clawcharm.file"] = { p -> val o = p.getInt("offset"); JSONObject().put("size", all.size).put("data", java.util.Base64.getEncoder().encodeToString(all.copyOfRange(o, minOf(o + 300, all.size)))) }
+        var got: ByteArray? = null; talk.fetch(Clip(Clip.kept("f1"), 0)) { b, _ -> got = b }; assertTrue(all.contentEquals(got)); assertEquals(4, net.owner.all("clawcharm.file").size)
     }
 }

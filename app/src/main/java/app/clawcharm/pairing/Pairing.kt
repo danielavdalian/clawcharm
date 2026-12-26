@@ -27,16 +27,21 @@ object Pairing {
     private var paired: () -> Unit = {}
     /** Se ha olvidado este OpenClaw: hay que soltar lo que quede de él. */
     private var forgotten: () -> Unit = {}
+    /** Antes de irse, con la conexión aún abierta: hay que quitar este móvil de donde esté apuntado. */
+    private var leaving: (then: () -> Unit) -> Unit = { it() }
     private val timer: Timer = AndroidTimer
     private var approving = HashSet<String>()
+    private var began = 0L
+    /** Hace muy poco que has puesto la huella para conectarla: no hace falta otra para abrir el chat por primera vez. */
+    val fresh get() = began > 0 && timer.now - began < 300_000
     private var surface = false
     private val owner get() = OpenClaw.owner
     private val limited get() = OpenClaw.limited
     private val node get() = OpenClaw.node
     private val all get() = listOf(owner, limited, node)
 
-    fun init(c: Context, s: LinkSettings, locks: LockSettings, paired: () -> Unit, forgotten: () -> Unit) {
-        app = c; settings = s; this.locks = locks; this.paired = paired; this.forgotten = forgotten; OpenClaw.pairing = { active }
+    fun init(c: Context, s: LinkSettings, locks: LockSettings, paired: () -> Unit, leaving: (then: () -> Unit) -> Unit, forgotten: () -> Unit) {
+        app = c; settings = s; this.locks = locks; this.paired = paired; this.leaving = leaving; this.forgotten = forgotten; OpenClaw.pairing = { active }
     }
 
     /** Llamar justo después de la huella: la llave de propietario se guarda ya bajo ella. */
@@ -45,7 +50,7 @@ object Pairing {
         val a = Ident.new(); val b = Ident.new()
         try { Vault.saveOwner(app, a); Vault.saveLimited(app, b); if (locks.off().isNotEmpty()) Vault.saveFree(app, a) }
         catch (e: Exception) { return tr("Tu móvil no ha podido proteger la llave. Comprueba que tenga bloqueo de pantalla.") }
-        approving.clear(); surface = false; active = true; message = tr("Buscando tu OpenClaw")
+        approving.clear(); surface = false; active = true; began = timer.now; message = tr("Buscando tu OpenClaw")
         for (g in all) g.shared = token
         owner.ident = a; limited.ident = b; node.ident = b
         owner.start(); Changes.tell(); return null
@@ -111,7 +116,7 @@ object Pairing {
             if (i == ids.size) return end(true)
             owner.request("device.pair.remove", JSONObject().put("deviceId", ids[i]), 6000) { _, e -> if (e == null || i == ids.size - 1 && e.code == "CLOSED") remove(i + 1) else end(false) }
         }
-        fun wait(n: Int) { if (owner.on) remove(0) else if (n == 0) end(false) else timer.after(300) { wait(n - 1) } }
+        fun wait(n: Int) { if (owner.on) leaving { remove(0) } else if (n == 0) end(false) else timer.after(300) { wait(n - 1) } }
         wait(20)
     }
 }

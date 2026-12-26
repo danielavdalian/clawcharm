@@ -41,9 +41,13 @@ class Voices(private val pets: PetSettings, private val calls: CallSettings, pri
     var models = emptyList<String>()
     /** Quién puede transcribir la llamada en directo. */
     var listeners = emptyList<VoiceService>()
-    /** Puede transcribir un archivo de audio, aunque sea con un programa suyo y no con un servicio. */
-    var readsFiles = true
-    fun reset() { known = false; talk = ""; talkServices = emptyList(); models = emptyList(); listeners = emptyList(); readsFiles = true }
+    /** Cuándo contesta tu OpenClaw con audios: «off», nunca; «inbound», si le mandas uno; «always», siempre. Vacío, no lo ha dicho. */
+    var aloud = ""
+    /** Tiene algún servicio que pueda decirlos. */
+    var speaks = false
+    /** No puede contestarte con audios. De fábrica viene así. */
+    val mute get() = aloud.isNotEmpty() && (aloud == "off" || !speaks)
+    fun reset() { known = false; aloud = ""; speaks = false; talk = ""; talkServices = emptyList(); models = emptyList(); listeners = emptyList() }
 
     // ---- Qué voz ----
     /** El servicio de las llamadas, el único al que se le puede pedir una voz concreta. */
@@ -83,8 +87,6 @@ class Voices(private val pets: PetSettings, private val calls: CallSettings, pri
         return if (listeners.any { it.id == want }) want else earsAuto()
     }
     fun earsAuto() = listeners.map { it.id }.let { l -> if (ELEVEN in l) ELEVEN else l.firstOrNull() }
-    /** Si tu OpenClaw no puede transcribir audios, o has elegido que escuche el móvil, lo hace el móvil. */
-    fun notesByPhone() = calls.ears() == CallSettings.PHONE || ears() == null && !readsFiles
 
     companion object {
         const val TALK = "talk"; const val TTS = "tts"; const val ELEVEN = "elevenlabs"
