@@ -15,13 +15,25 @@ class KeptTest {
     private fun you(text: String, at: Long, id: String) = JSONObject().put("role", "user").put("content", text).put("timestamp", at).put("__openclaw", JSONObject().put("idempotencyKey", "channel-user:v1:abc").put("transport", JSONObject().put("messageId", id)))
     private fun kept(id: String, at: Long, text: String) = JSONObject().put("id", id).put("sessionKey", "k").put("at", at).put("text", text)
     private fun JSONObject.buttons(vararg l: String) = put("blocks", JSONArray().put(JSONObject().put("type", "text").put("text", "**Luces**")).put(JSONObject().put("type", "buttons").put("buttons", JSONArray(l.mapIndexed { i, s -> JSONObject().put("n", i).put("label", s).put("style", "secondary") }))))
+    private fun fresh(at: Long) = JSONObject().put("role", "system").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "Reset"))).put("timestamp", at).put("__openclaw", JSONObject().put("kind", "reset"))
+    @Test fun `si OpenClaw empieza una conversación nueva, se quedan las fotos de los mensajes que conserva y se van las anteriores`() {
+        val old = kept("m1", 1_000_000, "").file("f1", "image"); val last = kept("m2", 5_000_000, "").file("f2", "image")
+        val l = merge(listOf(you("Mándame la foto", 4_990_000, "a"), agent("Ahí va", 5_001_000, "a"), fresh(20_000_000), you("Hola", 20_000_100, "b"), agent("Dime", 20_001_000, "b")), listOf(old, last))
+        assertEquals(listOf("f2"), l.flatMap { it.kept }.flatMap { it.files }.map { it.id }); assertEquals(5, l.size)
+        assertTrue(merge(listOf(fresh(20_000_000)), listOf(old, last)).isEmpty())
+        // También si la anterior es de unos segundos antes; pero no lo que empieza la nueva, ni lo que sí conserva su mensaje.
+        val near = kept("m3", 4_980_000, "Aquí va").put("runId", "z").file("f3", "image"); val same = kept("m4", 4_989_000, "Aquí va").put("runId", "y").file("f4", "image")
+        assertEquals(listOf("f4"), merge(listOf(agent("Aquí va", 4_990_000, "y"), fresh(20_000_000)), listOf(near, same)).flatMap { it.kept }.flatMap { it.files }.map { it.id })
+        assertEquals(listOf("/new", "Lista"), merge(listOf(fresh(20_000_000)), listOf(old, kept("m5", 19_999_000, "Lista").put("said", "/new"))).map { it.text })
+        assertEquals(2, merge(listOf(you("Hola", 20_000_100, "b")), listOf(old, last)).count { it.kept.isNotEmpty() })
+    }
     @Test fun `de una foto se sabe cuál es la original, y si ya lo es`() {
         val f = JSONObject().put("id", "f1").put("name", "a.jpg").put("kind", "image").put("mimeType", "image/jpeg").put("size", 90).put("original", JSONObject().put("id", "f2").put("name", "a.png").put("kind", "image").put("mimeType", "image/png").put("size", 900))
         val l = Kept.read(JSONObject().put("id", "m").put("sessionKey", "k").put("at", 5).put("files", JSONArray().put(f).put(JSONObject().put("id", "f3").put("kind", "image").put("whole", true))))!!.files
         assertEquals("f2", l[0].original!!.id); assertEquals("a.png", l[0].original!!.name); assertEquals(900L, l[0].original!!.size); assertEquals(false, l[0].whole); assertEquals(null, l[1].original); assertTrue(l[1].whole)
     }
     private fun JSONObject.file(id: String, kind: String) = put("files", JSONArray().put(JSONObject().put("id", id).put("name", "$id.x").put("kind", kind).put("mimeType", "$kind/x").put("size", 9)))
-    private fun merge(rows: List<JSONObject>, kept: List<JSONObject>, whole: Boolean = true) = Kept.merge(History.read(JSONArray(rows)).messages, Kept.all(JSONArray(kept)), whole)
+    private fun merge(rows: List<JSONObject>, kept: List<JSONObject>, whole: Boolean = true) = History.read(JSONArray(rows)).let { Kept.merge(it.messages, Kept.all(JSONArray(kept)), whole, it.from) }
 
     @Test fun `los botones vuelven a su mensaje, con lo que contestaste`() {
         val l = merge(listOf(you("Hola", 1000, "a"), mirror("Una pregunta", 5030), you("callback_data: luz:si", 9000, "press:m1"), agent("Hecho", 9500, "press:m1")), listOf(kept("m1", 5000, "Una pregunta").buttons("Sí", "No").put("answer", JSONObject().put("n", 0).put("label", "Sí"))))

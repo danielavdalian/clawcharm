@@ -21,8 +21,8 @@ object History {
     private const val ELSEWHERE = "Attachment sent to the channel. Preview unavailable in chat history."
     private val MEDIA = Regex("(?m)^\\s*MEDIA:\\S.*$")
 
-    /** [model]: el que firmó la última respuesta. */
-    class Read(val messages: List<Msg>, val model: String)
+    /** [model]: el que firmó la última respuesta. [from]: si OpenClaw ha empezado una conversación nueva, la hora de lo más antiguo que conserva; si no, 0. */
+    class Read(val messages: List<Msg>, val model: String, val from: Long = 0)
     fun read(all: JSONArray?): Read {
         val out = mutableListOf<Msg>(); var model = ""
         for (m in all.objects()) {
@@ -39,7 +39,9 @@ object History {
             if (file != null && (clips.isEmpty() || file.clips.isEmpty() || clips.map { it.at } == file.clips.map { it.at })) { out.removeAt(out.lastIndex); clips = clips.ifEmpty { file.clips } }
             out += Msg(true, listOf(note.groupValues[1].replace(ATTACHED, "").trim(), "$MIC " + note.groupValues[2].trim()).filter { it.isNotEmpty() }.joinToString("\n"), clips = clips, at = at)
         }
-        return Read(out, model)
+        // Conserva los últimos mensajes de antes: por eso no vale la hora de la marca.
+        val rows = all.objects(); val from = if (rows.any { it.optJSONObject("__openclaw")?.optString("kind") == "reset" }) rows.map { it.optLong("timestamp") }.filter { it > 0 }.minOrNull() ?: 0 else 0
+        return Read(out, model, from)
     }
     fun textOf(m: JSONObject?): String = when (val c = m?.opt("content")) {
         is String -> c

@@ -29,7 +29,7 @@ object OpenClaw : Wires {
     /** [linked]: una conexión ha cambiado de estado. [event]: algo que ha llegado. */
     fun start(c: Context, s: LinkSettings, linked: (Gw) -> Unit, event: (String, JSONObject) -> Unit) {
         app = c; settings = s; val caps = listOf("model-run-output", "tool-events", "no-question-input")
-        owner = Gw(c, s, "owner", "operator", listOf("operator.admin", "operator.read", "operator.write"), caps, hurry = { hurry() }, onState = linked, onEvent = event)
+        owner = Gw(c, s, "owner", "operator", listOf("operator.admin", "operator.read", "operator.write"), caps, hurry = { hurry() }, onCall = { m, over, e -> asked(m, over, e) }, onState = linked, onEvent = event)
         limited = Gw(c, s, "limited", "operator", listOf("operator.read", "operator.write"), caps, onState = linked, onEvent = event)
         node = Gw(c, s, "node", "node", emptyList(), listOf("device"), listOf("system.notify"), onState = linked, onEvent = event)
         c.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -44,9 +44,13 @@ object OpenClaw : Wires {
     fun neededWhile(owner: Boolean = false, f: () -> Boolean) { anyNeeds += f; if (owner) ownerNeeds += f }
     val wanted get() = anyNeeds.any { it() }
     private val ownerIdle get() = ownerNeeds.none { it() }
-    /** Un cambio de ajustes necesita la conexión de propietario un momento más. */
-    var holding = false
-    init { neededWhile(owner = true) { holding } }
+    /** Un cambio de ajustes necesita la conexión de propietario un momento más. Se cuentan: puede haber dos a la vez, y que acabe uno no se la quita al otro. */
+    private var holds = 0
+    init { neededWhile(owner = true) { holds > 0 } }
+    /** La mantiene abierta hasta que se llama a lo que devuelve. */
+    fun hold(): () -> Unit { var over = false; holds++; tidy(); return { if (!over) { over = true; holds--; tidy() } } }
+    /** Lo que se le pide a la de propietario, para poder contarlo. */
+    var asked: (method: String, over: Boolean, e: GwError?) -> Unit = { _, _, _ -> }
 
     /** Hay una llamada esperando a la conexión de propietario. */
     var hurry: () -> Boolean = { false }

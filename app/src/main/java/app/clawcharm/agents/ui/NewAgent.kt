@@ -64,9 +64,10 @@ class NewAgent(private val a: MainActivity, private val r: Rows, private val s: 
         val n = title.text.toString().replace(Regex("\\s+"), " ").trim(); val p = text.text.toString().trim()
         if (n.isEmpty()) return a.toast(tr("Ponle un nombre.")); if (p.isEmpty()) return a.toast(tr("Cuéntale cómo es y qué hace."))
         if (agentBook.all.any { it.name.equals(n, true) }) return a.toast(tr("Ya tienes un agente que se llama así."))
-        r.withOwner(tr("Crear un agente")) { end -> busy = true; d.setCancelable(false); draw()
-            agentOffice.create(n, p, model, who, { t -> go.text = t }) { id, e, blocked -> end(); busy = false; d.setCancelable(true); go.text = tr("Crear agente"); if (a.isDestroyed) return@create; draw()
-                if (id == null) return@create a.toast(tr("Tu OpenClaw no lo ha creado: %s", e))
+        r.work(tr("Crear un agente"), away = { d.hide() }, lost = { if (!a.isDestroyed) d.show() }) { end -> busy = true; d.setCancelable(false); draw()
+            agentOffice.create(n, p, model, who, { t -> go.text = t }) { id, e, blocked -> if (id != null) end() else end.with(tr("Tu OpenClaw no lo ha creado: %s", e), false); busy = false; d.setCancelable(true); go.text = tr("Crear agente"); if (a.isDestroyed) return@create; draw()
+                // Si se dejó en segundo plano, el formulario vuelve con lo que habías escrito.
+                if (id == null) return@create d.show()
                 agentNotes.addMade(id); if (pet !in petRoster.all()) pet = petRoster.current(); petSettings.give(pet, id)
                 d.dismiss(); if (pet != petRoster.current()) PetKeeper.wear(a, pet) else conversation.follow(); r.redraw()
                 a.dialog(tr("%s ya está en tu OpenClaw", n)).setMessage(when { e != null -> tr("Está creado, pero no he podido terminar de configurarlo: %s", e); blocked -> tr("Ya hablas con él. Para que consulte a otros agentes, antes hay que permitirlo en los ajustes generales de tu OpenClaw (tools.agentToAgent).")

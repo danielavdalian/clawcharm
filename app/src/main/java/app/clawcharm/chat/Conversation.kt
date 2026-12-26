@@ -156,7 +156,7 @@ class Conversation(
             missed = false
             val h = History.read(r.optJSONArray("messages")); if (h.model.isNotEmpty()) signed = h.model
             val errors = messages.takeLastWhile { it.local }
-            messages.clear(); messages += if (stored.isEmpty()) h.messages else Kept.merge(h.messages, stored.values.toList(), (r.optJSONArray("messages")?.length() ?: 0) < LAST); messages += errors
+            messages.clear(); messages += if (stored.isEmpty()) h.messages else Kept.merge(h.messages, stored.values.toList(), (r.optJSONArray("messages")?.length() ?: 0) < LAST, h.from); messages += errors
             changed()
         }
     }

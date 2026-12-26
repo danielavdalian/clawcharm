@@ -50,6 +50,7 @@ import app.clawcharm.shared.openclaw.Gw
 import app.clawcharm.shared.openclaw.Link
 import app.clawcharm.shared.openclaw.LinkSettings
 import app.clawcharm.shared.openclaw.OpenClaw
+import app.clawcharm.shared.openclaw.Work
 import app.clawcharm.shared.storage.AndroidStore
 import app.clawcharm.shared.testbench.TestBench
 import app.clawcharm.shared.time.AndroidTimer
@@ -88,13 +89,17 @@ val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSetti
 // ---- Conversación ----
 /** El canal de la app en tu OpenClaw. */
 val channel: Channel by lazy { Channel(linkSettings, OpenClaw, timer, summary = { chatSettings.quick() }, companion = { OpenClaw.limited.ident?.id }, moved = { conversation.moved() }, changed = Changes::tell) }
+/** El cambio que se está haciendo ahora en tu OpenClaw, para poder verlo. */
+val works by lazy { Work(OpenClaw, timer, Changes::tell) }
 /** Este móvil se acaba de conectar y ya habla por el canal. */
 var joined = false
 /** Primera conexión: si tu OpenClaw tiene el canal, este móvil se apunta solo. Lo hace la conexión de propietario, que acabas de aprobar. */
 private fun join() {
     if (!OpenClaw.owner.has(Channel.WHO)) return
-    OpenClaw.holding = true
-    channel.enrol { why -> OpenClaw.holding = false; OpenClaw.tidy(); joined = why == null; Changes.tell() }
+    val free = OpenClaw.hold()
+    fun go() = channel.enrol { why -> free(); joined = why == null
+        works.end(if (why == null) tr("Listo. Ya hablas con tu agente por el canal de Clawcharm.") else tr("No se ha podido activar: %s", why), why == null); Changes.tell() }
+    if (works.begin(tr("Activar el canal de Clawcharm"))) works.ready(::go) else go()
 }
 val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, OpenClaw, channel, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
 /** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de dónde es si no es de este chat. */
@@ -108,7 +113,7 @@ private fun arrived(from: String, text: String, mine: Boolean) {
 private val ownVoices by lazy { StoredOwnVoices(store) }
 val voices by lazy { Voices(petSettings, callSettings, ownVoices) { conversation.agentId } }
 private val agentIds get() = (agentBook.all.map { it.id } + conversation.agentId).distinct().filter { it.isNotEmpty() }
-val voiceDesk by lazy { OpenClawVoices(voices, ownVoices, petSettings, timer, { agentIds }, read = { agentDesk.readAsks(it, agentIds) }, changed = Changes::tell) }
+val voiceDesk by lazy { OpenClawVoices(voices, ownVoices, petSettings, timer, { agentIds }, read = { agentDesk.readAsks(it, agentIds); channel.know(it) }, changed = Changes::tell) }
 private val runner by lazy { OpenClawRunner(timer) { agentDesk.load(OpenClaw.owner, it) } }
 val fastVoice: FastVoice by lazy { FastVoice(runner, agentBook, models, petSettings, callSettings, timer, CallJournal) { calls.tell(it) } }
 val modelRace by lazy { ModelRace(runner, fastVoice, agentBook, models, petSettings, callSettings, timer) { OpenClaw.tidy(); Changes.tell() } }
@@ -146,6 +151,7 @@ fun connect() {
     OpenClaw.neededWhile { petLook.shown() || linkSettings.alerts() || Screens.main || conversation.summaries > 0 || conversation.sending }
     OpenClaw.neededWhile(owner = true) { Screens.chat || calls.on || modelRace.running || conversation.sendingAsOwner }
     OpenClaw.hurry = { calls.on }
+    OpenClaw.asked = { m, over, e -> if (over) works.answered(m, e) else works.asked(m) }
     Pairing.init(app, linkSettings, lockSettings,
         paired = { appSettings.setNoAloud(false); appSettings.setNoChannel(false); voiceDesk.load(); PetService.sync(app); join() },
         leaving = channel::forget,

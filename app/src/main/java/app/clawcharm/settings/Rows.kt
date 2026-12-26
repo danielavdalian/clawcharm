@@ -35,6 +35,7 @@ import app.clawcharm.shared.design.toast
 import app.clawcharm.shared.design.tonal
 import app.clawcharm.shared.language.tr
 import app.clawcharm.shared.openclaw.OpenClaw
+import app.clawcharm.works
 
 /** Las filas de ajustes: enseñan un valor, se tocan para cambiarlo y saben para qué mascota es el cambio. */
 class Rows(val a: MainActivity) {
@@ -85,9 +86,25 @@ class Rows(val a: MainActivity) {
     /** Abre la conexión de propietario tras la huella y la mantiene hasta que se llama a end. */
     fun withOwner(title: String, go: (end: () -> Unit) -> Unit) = Gate.open(a, title, Sit.SET, ok = {
         val e = OpenClaw.unlock(); if (e != null) a.toast(e) else {
-            OpenClaw.holding = true; OpenClaw.tidy(); var over = false
-            fun end() { if (!over) { over = true; OpenClaw.holding = false; OpenClaw.tidy() } }
-            fun wait(n: Int) { if (OpenClaw.owner.on) go(::end) else if (n == 0) { end(); a.toast(tr("No llego a tu OpenClaw. %s", OpenClaw.owner.reason).trim()) } else h.postDelayed({ wait(n - 1) }, 300) }
-            wait(40) } }, no = {})
+            val end = OpenClaw.hold()
+            waitOwner(40, { end(); a.toast(it) }) { go(end) } } }, no = {})
+    private fun waitOwner(n: Int, no: (String) -> Unit, ok: () -> Unit) { if (OpenClaw.owner.on) ok() else if (n == 0) no(tr("No llego a tu OpenClaw. %s", OpenClaw.owner.reason).trim()) else h.postDelayed({ waitOwner(n - 1, no, ok) }, 300) }
+
+    val window = WorkWindow(a)
+    /** Cómo acaba un cambio. Con texto, se cuenta en la ventana o, si está en segundo plano, en un aviso. Sin él, la ventana se cierra: lo cuenta quien llama. */
+    fun interface End { fun with(text: String, ok: Boolean); operator fun invoke() = with("", true) }
+    /** Como [withOwner], pero para lo que cambia algo en tu OpenClaw: se ve en directo y se puede dejar en segundo plano. [away]: se ha dejado. [lost]: no se ha llegado a empezar, porque OpenClaw no contesta. */
+    fun work(title: String, away: () -> Unit = {}, lost: () -> Unit = {}, go: (end: End) -> Unit) {
+        fun busy() = works.on.also { if (it) { a.toast(tr("Espera a que acabe lo anterior.")); window.open() } }
+        if (busy()) return
+        Gate.open(a, title, Sit.SET, ok = { if (!busy()) {
+            val e = OpenClaw.unlock(); if (e != null) a.toast(e) else {
+                val free = OpenClaw.hold(); works.begin(title)
+                // Lo que se hace en un momento no necesita ventana.
+                val show = Runnable { if (works.on) window.open(away) }; h.postDelayed(show, SOON)
+                val end = End { text, ok -> h.removeCallbacks(show); free(); works.end(text, ok); if (text.isEmpty()) window.close() else if (!window.showing && !a.isDestroyed) a.toast(works.result) }
+                waitOwner(40, { end.with(it, false); lost() }) { works.ready { go(end) } } } } }, no = {})
+    }
     fun who() = if (petSettings.isGeneral) tr("tu agente") else agentBook.label
+    private companion object { const val SOON = 600L }
 }

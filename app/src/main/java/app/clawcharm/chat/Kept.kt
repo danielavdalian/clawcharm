@@ -40,13 +40,13 @@ class Kept(val id: String, val key: String, val at: Long, val text: String, val 
         fun all(l: JSONArray?) = l.objects().mapNotNull(::read)
 
         /**
-         * Junta la conversación con lo que guarda el canal. [whole]: están todos los mensajes, no solo los últimos.
+         * Junta la conversación con lo que guarda el canal. [whole]: están todos los mensajes, no solo los últimos. [since]: OpenClaw ha empezado una conversación nueva y esto es lo más antiguo que conserva.
          * Lo que no encuentra su sitio se pone por su hora: mejor un texto repetido que unos botones perdidos.
          */
-        fun merge(rows: List<Msg>, kept: List<Kept>, whole: Boolean): List<Msg> {
+        fun merge(rows: List<Msg>, kept: List<Kept>, whole: Boolean, since: Long = 0): List<Msg> {
             val out = rows.toMutableList(); val by = kept.associateBy { it.id }
             // Tras empezar de cero, lo anterior ya no es de esta conversación.
-            val from = maxOf(kept.filter { AFRESH.matches(it.said) }.maxOfOrNull { it.at } ?: 0, if (whole) 0 else (rows.firstOrNull { it.at > 0 }?.at ?: 0) - NEAR)
+            val from = maxOf(kept.filter { AFRESH.matches(it.said) }.maxOfOrNull { it.at } ?: 0, if (whole) 0 else (rows.firstOrNull { it.at > 0 }?.at ?: 0) - NEAR, since - NEAR)
             for (k in kept.sortedBy { it.at }) {
                 if (k.at < from) continue
                 val i = when {
@@ -56,6 +56,8 @@ class Kept(val id: String, val key: String, val at: Long, val text: String, val 
                     else -> out.indices.filter { out[it].mirror && out[it].kept.isEmpty() && abs(out[it].at - k.at) < NEAR && out[it].text == k.text.trim() }.minByOrNull { abs(out[it].at - k.at) } ?: -1
                 }
                 if (i >= 0) { out[i].let { it.kept += k; if (it.mirror) it.text = k.text }; continue }
+                // Es de antes de la conversación nueva: OpenClaw ya no conserva su mensaje. «/new» se queda, porque es lo que la empieza.
+                if (k.at < since && !AFRESH.matches(k.said)) continue
                 val at = out.indexOfFirst { it.at > k.at }.let { if (it < 0) out.size else it }
                 out.add(at, Msg(false, k.text, at = k.at, of = k.run, kept = listOf(k))); if (k.said.isNotEmpty()) out.add(at, Msg(true, k.said, at = k.at))
             }

@@ -26,6 +26,44 @@ class ChannelTest {
     @Test fun `la conexión sin huella también lo sabe, aunque se lo digan de otra forma`() {
         net.limited.answers[Channel.WHO] = { GwError("FORBIDDEN", "missing scope: operator.admin", null, null) }; c.linked(net.limited, false); timer.run(90_000); assertEquals(Channel.State.MISSING, c.state)
     }
+    private fun cfg(session: String?, hash: String = "h1") = JSONObject().put("hash", hash).put("config", JSONObject().apply { session?.let { put("session", JSONObject(it)) } })
+    private fun rule(session: String?) = Renewal.read(cfg(session).getJSONObject("config"))
+    @Test fun `cuándo empieza una conversación nueva se lee como lo hace OpenClaw`() {
+        assertEquals(Renewal(), rule(null)); assertEquals(Renewal(), rule("{}")); assertEquals(Renewal(240), rule("{resetByChannel:{clawcharm:{mode:'idle',idleMinutes:240}}}"))
+        assertEquals(Renewal(480), rule("{reset:{mode:'idle',idleMinutes:480}}")); assertEquals(Renewal(0, 4), rule("{reset:{mode:'daily'}}")); assertEquals(Renewal(0, 6), rule("{reset:{atHour:6}}"))
+        assertEquals(Renewal(90), rule("{reset:{mode:'daily'},resetByType:{direct:{mode:'idle',idleMinutes:90}}}")); assertEquals(Renewal(0, 4), rule("{reset:{mode:'none'},resetByType:{direct:{}}}"))
+        assertEquals(Renewal(), rule("{reset:{mode:'daily'},resetByType:{direct:{mode:'idle',idleMinutes:90}},resetByChannel:{clawcharm:{mode:'none'}}}")); assertEquals(Renewal(), rule("{resetByChannel:{telegram:{mode:'idle',idleMinutes:5}}}"))
+    }
+    /** Un OpenClaw que guarda lo que se le cambia. */
+    private inner class Box(var session: String? = null, var hash: Int = 1) { var lost = false; var other = false
+        init { net.owner.answers["config.get"] = { cfg(session, "h$hash") }; net.owner.answers["config.patch"] = { p ->
+            if (other) { other = false; hash++ }
+            if (p.getString("baseHash") != "h$hash") GwError("INVALID_REQUEST", "config changed since last load", null, null)
+            else { hash++; session = JSONObject(p.getString("raw")).getJSONObject("session").toString(); if (lost) GwError("TIMEOUT", "sin respuesta", null, null) else JSONObject() } } }
+        val patches get() = net.owner.all("config.patch").size }
+    private fun renew(to: Renewal): List<String?> { val said = ArrayList<String?>(); c.renew(to) { said += it }; timer.run(20_000); assertFalse(c.renewing); return said }
+    @Test fun `al elegir cuándo, se cambia solo lo de este canal y se comprueba`() {
+        val b = Box(); assertEquals(null, c.renewal); assertEquals(listOf(null), renew(Renewal(240))); assertEquals(Renewal(240), c.renewal)
+        assertEquals(listOf("clawcharm"), JSONObject(b.session!!).getJSONObject("resetByChannel").keys().asSequence().toList()); assertEquals(listOf(null), renew(Renewal(240))); assertEquals(1, b.patches)
+        renew(Renewal()); assertEquals("none", JSONObject(b.session!!).getJSONObject("resetByChannel").getJSONObject("clawcharm").getString("mode")); assertEquals(Renewal(), c.renewal)
+    }
+    @Test fun `si alguien cambia la configuración a la vez se repite, y si se pierde la respuesta se mira`() {
+        val b = Box(); b.other = true; assertEquals(listOf(null), renew(Renewal(480))); assertEquals(2, b.patches)
+        b.lost = true; assertEquals(listOf(null), renew(Renewal(240))); assertEquals(3, b.patches)
+    }
+    @Test fun `sin la huella no se sabe cuándo empieza una nueva, y no se inventa`() {
+        ready(); net.limited.answers["config.get"] = { cfg("{}") }; c.linked(net.limited, false); c.linked(net.owner, true); timer.run(5000)
+        assertEquals(Channel.State.READY, c.state); assertEquals(null, c.renewal); assertTrue(net.limited.all("config.get").isEmpty())
+        Box("{resetByChannel:{clawcharm:{mode:'idle',idleMinutes:240}}}"); c.readRenewal {}; assertEquals(Renewal(240), c.renewal); c.reset(); assertEquals(null, c.renewal)
+    }
+    @Test fun `si OpenClaw no lo cambia, se dice y se queda como estaba`() {
+        Box("{reset:{mode:'daily'}}"); net.owner.answers["config.patch"] = { GwError("UNAVAILABLE", "rate limit", null, null) }
+        assertEquals(listOf("rate limit"), renew(Renewal(240))); assertEquals(Renewal(0, 4), c.renewal); net.owner.on = false; assertEquals(listOf("sin conexión"), renew(Renewal(240)))
+    }
+    @Test fun `si se corta justo al cambiarlo, no se da por bueno lo que había`() {
+        Box("{reset:{mode:'daily'}}"); net.owner.answers["config.patch"] = { net.owner.on = false; GwError("CLOSED", "cortado", null, null) }
+        assertEquals(listOf("cortado"), renew(Renewal(240))); assertEquals(null, c.renewal)
+    }
     @Test fun `instalado con la app conectada, se ve al volver a ella`() {
         net.limited.answers[Channel.WHO] = { unknown }; c.look(); assertTrue(net.limited.asks.isEmpty()); c.linked(net.limited, false); timer.run(90_000); assertEquals(Channel.State.MISSING, c.state)
         c.look(); assertEquals(Channel.State.MISSING, c.state); net.limited.answers[Channel.WHO] = { who(null) }; c.look(); assertEquals(Channel.State.OFFERED, c.state)

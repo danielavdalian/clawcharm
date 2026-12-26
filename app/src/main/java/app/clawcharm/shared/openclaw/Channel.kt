@@ -88,12 +88,45 @@ class Channel(
         }
         save { r, e -> if (r == null) over(e?.message.orEmpty()) else check() }
     }
+    // ---- Conversación nueva ----
+    /** Cuándo empieza una nueva, o null si aún no se sabe. A la conexión sin huella OpenClaw no se lo dice: le enseña la configuración sin esto, como si no hubiera nada puesto. */
+    var renewal: Renewal? = null; private set
+    /** Se está cambiando. */
+    var renewing = false; private set(v) { field = v; changed() }
+    /** La configuración de tu OpenClaw, leída por la conexión de propietario para esto o para otra cosa. */
+    fun know(cfg: JSONObject) { val r = Renewal.read(cfg); if (r != renewal) { renewal = r; changed() } }
+    /** [done]: lo que hace falta para cambiarla sin pisar a nadie, o por qué no se ha podido leer. */
+    private fun config(done: (String?, GwError?) -> Unit) = net.owner.request("config.get") { r, e -> val c = r?.config(); if (c != null) know(c); done(if (c != null) r.optString("hash") else null, e) }
+    fun readRenewal(done: () -> Unit) = config { _, _ -> done() }
+    /** Solo se llama si lo has elegido, con la conexión de propietario abierta. [done]: null si ya está, o por qué no. */
+    fun renew(to: Renewal, done: (String?) -> Unit) {
+        if (renewing) return
+        renewing = true
+        fun over(why: String?) { renewing = false; done(why) }
+        // La respuesta puede perderse con el cambio hecho: antes de decir nada, se mira.
+        fun check(before: String, left: Int, e: GwError?, again: () -> Unit) { config { hash, _ -> when {
+            hash != null && renewal == to -> over(null)
+            hash != null && hash != before && e != null -> again()
+            left > 0 && (hash == null || e == null) -> timer.after(2000) { check(before, left - 1, e, again) }
+            // Sin poder mirarlo, no se da por bueno lo de antes.
+            else -> { if (hash == null) renewal = null; over(e?.message.orEmpty()) }
+        } } }
+        fun go(tries: Int) { config { hash, e -> when {
+            hash == null -> over(e?.message.orEmpty())
+            renewal == to -> over(null)
+            else -> net.owner.request("config.patch", JSONObject().put("raw", to.patch().toString()).put("baseHash", hash), 120_000) { _, x ->
+                // Alguien ha cambiado la configuración a la vez: se lee otra vez y se repite, una sola vez.
+                check(hash, 5, x) { if (tries > 0) go(tries - 1) else over(x?.message.orEmpty()) } }
+        } } }
+        go(1)
+    }
+
     /** Has cambiado lo que pide el botón Resumen. */
     fun saveSummary(done: (String?) -> Unit) = save { r, e -> done(if (r != null) null else e?.message.orEmpty()) }
     /** Este móvil se va: el canal deja de aceptarlo. Si no se puede, se sigue igual, porque después se da de baja el móvil entero. */
     fun forget(then: () -> Unit) { if (net.owner.has("clawcharm.forget")) net.owner.request("clawcharm.forget", me(), 8000) { _, _ -> then() } else then() }
     /** Otro OpenClaw, o ninguno. */
-    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; out = false; state = State.UNKNOWN }
+    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; out = false; renewal = null; state = State.UNKNOWN }
 
     companion object {
         const val WHO = "clawcharm.who"

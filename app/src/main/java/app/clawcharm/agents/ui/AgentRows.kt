@@ -49,11 +49,11 @@ class AgentRows(private val r: Rows) {
 
     /** [then]: solo si se han eliminado todos. */
     fun deleteAgents(l: List<Agent>, then: () -> Unit) { if (!free()) return
-        r.withOwner(tr("Eliminar un agente")) { end -> a.toast(tr("Eliminando el agente en tu OpenClaw. Puede tardar un poco."))
+        r.work(tr("Eliminar un agente")) { end ->
             var rest = ""
-            fun next(i: Int) { val g = l.getOrNull(i); if (g == null) { end(); if (!a.isDestroyed) { then(); r.redraw(); val who = l.joinToString(", ") { it.label }
-                    if (rest.isEmpty()) a.toast(tr("Eliminado: %s", who)) else a.dialog(tr("Eliminado: %s", who)).setMessage(tr("Ya no está en tu OpenClaw, pero no ha podido limpiar todos sus archivos: %s", rest)).setPositiveButton(tr("Entendido"), null).show() }; return }
-                agentOffice.delete(g.id) { e, left -> if (left != null) rest = left.take(300); if (e == null) next(i + 1) else { end(); if (!a.isDestroyed) { a.toast(tr("Tu OpenClaw no lo ha eliminado: %s", e)); r.redraw() } } } }
+            fun next(i: Int) { val g = l.getOrNull(i); if (g == null) { val who = l.joinToString(", ") { it.label }; if (rest.isEmpty()) end.with(tr("Eliminado: %s", who), true) else end(); if (!a.isDestroyed) { then(); r.redraw()
+                    if (rest.isNotEmpty()) a.dialog(tr("Eliminado: %s", who)).setMessage(tr("Ya no está en tu OpenClaw, pero no ha podido limpiar todos sus archivos: %s", rest)).setPositiveButton(tr("Entendido"), null).show() }; return }
+                agentOffice.delete(g.id) { e, left -> if (left != null) rest = left.take(300); if (e == null) next(i + 1) else { end.with(tr("Tu OpenClaw no lo ha eliminado: %s", e), false); if (!a.isDestroyed) r.redraw() } } }
             next(0) } }
 
     /** Se puede cambiar de agente ahora; si no, dice por qué. */
@@ -68,7 +68,7 @@ class AgentRows(private val r: Rows) {
         val id = conversation.agentId; val old = agentBook.name
         if (n.isEmpty() || old.isEmpty() || n == old || id !in agentNotes.made() || petSettings.petAgent(petRoster.current()) != id || petSettings.shared(id, petRoster.current()) || !conversation.canPick || calls.on || a.isFinishing || agentBook.all.any { it.id != id && it.name.equals(n, true) }) return
         a.dialog(tr("¿Cambiar también el nombre de %s?", old)).setMessage(tr("Tu agente pasará a llamarse %s en tu OpenClaw y en sus instrucciones, también fuera de esta app. Su memoria sigue igual.", n))
-            .setPositiveButton(tr("Cambiar")) { _, _ -> r.withOwner(tr("Cambiar el nombre del agente")) { end -> a.toast(tr("Cambiando el nombre en tu OpenClaw. Tarda unos segundos.")); agentOffice.rename(id, old, n) { e -> agentDesk.load(OpenClaw.owner) { end(); if (!a.isDestroyed) { a.toast(if (e != null) tr("Tu OpenClaw no lo ha cambiado: %s", e) else tr("Tu agente ahora se llama %s.", n)); r.redraw() } } } } }
+            .setPositiveButton(tr("Cambiar")) { _, _ -> r.work(tr("Cambiar el nombre del agente")) { end -> agentOffice.rename(id, old, n) { e -> agentDesk.load(OpenClaw.owner) { end.with(if (e != null) tr("Tu OpenClaw no lo ha cambiado: %s", e) else tr("Tu agente ahora se llama %s.", n), e == null); if (!a.isDestroyed) r.redraw() } } } }
             .setNegativeButton(tr("Solo la mascota"), null).show()
     }
 
@@ -87,8 +87,8 @@ class AgentRows(private val r: Rows) {
     fun asks() {
         val id = conversation.agentId; if (id.isEmpty() || agentBook.all.isEmpty()) return a.toast(tr("Aún no he podido preguntar a tu OpenClaw."))
         fun open() = consults(tr("A quién puede consultar %s", agentBook.label), id, agentNotes.asks(conversation.agentId)) { w -> if (w == agentNotes.asks(conversation.agentId)) return@consults
-            r.withOwner(tr("Cambiar a quién consulta")) { end -> agentOffice.allow(id, w) { e, blocked -> if (e != null) { end(); a.toast(tr("Tu OpenClaw no lo ha cambiado: %s", e)); return@allow }
-                agentOffice.writeRules(id, w, true) { voiceDesk.readOwn { end(); r.redraw(); if (blocked) a.toast(tr("Lo impide un ajuste general de tu OpenClaw (tools.agentToAgent).")) } } } } }
+            r.work(tr("Cambiar a quién consulta")) { end -> agentOffice.allow(id, w) { e, blocked -> if (e != null) return@allow end.with(tr("Tu OpenClaw no lo ha cambiado: %s", e), false)
+                agentOffice.writeRules(id, w, true) { voiceDesk.readOwn { end.with(if (blocked) tr("Lo impide un ajuste general de tu OpenClaw (tools.agentToAgent).") else tr("Listo."), !blocked); r.redraw() } } } } }
         if (agentNotes.asks(conversation.agentId).isNotEmpty()) open() else r.withOwner(tr("Ver a quién consulta")) { end -> voiceDesk.readOwn { end(); r.redraw(); if (agentNotes.asks(conversation.agentId).isNotEmpty()) open() else a.toast(tr("Tu OpenClaw no me ha dado la lista.")) } }
     }
 

@@ -164,6 +164,7 @@ class MainActivity : Activity() {
 
     var front = false; private set
     override fun onPause() { super.onPause(); front = false; pet.leave(); Changes.unlisten(onClaw); Screens.main = false }
+    override fun onDestroy() { set.leave(); super.onDestroy() }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { refresh(); PetService.sync(this) }
 
     private fun render() {

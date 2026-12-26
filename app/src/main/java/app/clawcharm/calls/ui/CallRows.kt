@@ -100,7 +100,7 @@ class CallRows(private val r: Rows, private val voice: VoiceRows) {
         fun name(m: String) = if (m.isEmpty()) if (mine.isEmpty()) tr("El suyo") else tr("El suyo (%s)", Models.nice(mine)) else Models.nice(m)
         fun set(m: String) { if (m == now) return
             a.dialog(name(m)).setMessage(tr("Cambia el modelo de esta conversación con %s, en las llamadas y en el chat de la app. Si la compartes con otros sitios, también ahí. Sus otras conversaciones siguen igual.", agentBook.label))
-                .setPositiveButton(tr("Cambiar")) { _, _ -> r.withOwner(tr("Cambiar el modelo de %s", agentBook.label)) { end -> conversation.setBrain(m) { e -> end(); if (e != null) a.toast(tr("Tu OpenClaw no lo ha cambiado: %s", e)); r.redraw() } } }.setNegativeButton(tr("Cancelar"), null).show() }
+                .setPositiveButton(tr("Cambiar")) { _, _ -> r.work(tr("Cambiar el modelo de %s", agentBook.label)) { end -> conversation.setBrain(m) { e -> end.with(if (e != null) tr("Tu OpenClaw no lo ha cambiado: %s", e) else tr("Listo."), e == null); r.redraw() } } }.setNegativeButton(tr("Cancelar"), null).show() }
         val l = (listOf("") + listOf(now) + models.main).distinct()
         a.choose(tr("Modelo de %s", agentBook.label), l.map(::name), l.indexOf(now), foot = listOf(tr("Ver todos") to { r.pick(tr("Todos los modelos"), models.every, now, { it }, set = ::set) })) { set(l[it]) }
     }

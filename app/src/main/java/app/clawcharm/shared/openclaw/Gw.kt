@@ -26,6 +26,8 @@ class Gw(
     private val caps: List<String> = emptyList(), private val commands: List<String> = emptyList(),
     /** Alguien está esperando a que vuelva: no deja pasar tanto entre intentos. */
     private val hurry: () -> Boolean = { false },
+    /** Se ha pedido algo o, con [over], ha llegado su respuesta. */
+    private val onCall: (method: String, over: Boolean, e: GwError?) -> Unit = { _, _, _ -> },
     private val onState: (Gw) -> Unit, private val onEvent: (String, JSONObject) -> Unit,
 ) : Wire {
     var ident: Ident? = null
@@ -159,7 +161,7 @@ class Gw(
 
     override fun request(method: String, params: JSONObject, timeout: Long, cb: Reply) {
         if (!on) { h.post { cb(null, GwError("CLOSED", tr("Sin conexión"), null, null)) }; return }
-        call(method, params, timeout, cb)
+        onCall(method, false, null); call(method, params, timeout) { r, e -> onCall(method, true, e); cb(r, e) }
     }
     override fun download(path: String, signed: Boolean, cb: (ByteArray?, String?) -> Unit) {
         val uri = Address.parse(settings.host()) ?: return cb(null, tr("Sin conexión"))

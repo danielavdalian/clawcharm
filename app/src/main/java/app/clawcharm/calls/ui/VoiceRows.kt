@@ -43,7 +43,7 @@ class VoiceRows(private val r: Rows, private val request: (String) -> Unit) {
     fun label(id: String) = voices.ttsServices.firstOrNull { it.id == id }?.label ?: voices.talking?.takeIf { it.id == id }?.label ?: id
 
     private fun fixVoice(o: OwnVoice) { a.dialog(tr("Usar la voz de %s", agentBook.label)).setMessage(tr("Tu OpenClaw tiene otra voz puesta para las llamadas. La cambio por la de %s, de %s. Es un ajuste de tu OpenClaw y afecta a todas sus llamadas de voz.", agentBook.label, label(o.service)))
-        .setPositiveButton(tr("Cambiar")) { _, _ -> r.withOwner(tr("Cambiar la voz de las llamadas")) { end -> voiceDesk.use(o.service, o.id) { e -> end(); if (e != null) a.toast(tr("Tu OpenClaw no lo ha cambiado: %s", e)); r.redraw() } } }.setNegativeButton(tr("Cancelar"), null).show() }
+        .setPositiveButton(tr("Cambiar")) { _, _ -> r.work(tr("Cambiar la voz de las llamadas")) { end -> voiceDesk.use(o.service, o.id) { e -> end.with(if (e != null) tr("Tu OpenClaw no lo ha cambiado: %s", e) else tr("Listo."), e == null); r.redraw() } } }.setNegativeButton(tr("Cancelar"), null).show() }
 
     /** Hasta que no se ha leído una vez, no se sabe qué voz tiene tu agente. */
     fun voice() { voiceDesk.refresh { conversation.loadSession() }; if (voices.knowsOwn || !conversation.canPick) voices() else r.withOwner(tr("Buscar la voz de %s", agentBook.label)) { end -> voiceDesk.readOwn { end(); r.redraw(); voices() } } }
@@ -85,10 +85,10 @@ class VoiceRows(private val r: Rows, private val request: (String) -> Unit) {
     }
 
     private fun callsVoice(s: VoiceService, id: String) { a.dialog(tr("Voz de las llamadas")).setMessage(tr("Las llamadas de tu OpenClaw usan otro servicio. Pongo %s con esa voz. Es un ajuste de tu OpenClaw y afecta a todas sus llamadas de voz.", s.label))
-        .setPositiveButton(tr("Cambiar")) { _, _ -> r.keep { w -> r.withOwner(tr("Cambiar la voz de las llamadas")) { end -> voiceDesk.use(s.id, id, pick = true, to = w) { e -> end(); if (e != null) a.toast(tr("Tu OpenClaw no lo ha cambiado: %s", e)); r.redraw() } } } }.setNegativeButton(tr("Cancelar"), null).show() }
+        .setPositiveButton(tr("Cambiar")) { _, _ -> r.keep { w -> r.work(tr("Cambiar la voz de las llamadas")) { end -> voiceDesk.use(s.id, id, pick = true, to = w) { e -> end.with(if (e != null) tr("Tu OpenClaw no lo ha cambiado: %s", e) else tr("Listo."), e == null); r.redraw() } } } }.setNegativeButton(tr("Cancelar"), null).show() }
 
     private fun service(s: VoiceService) { a.dialog(s.label).setMessage(tr("Este servicio de voz se cambia en todo tu OpenClaw, no solo en esta app."))
-        .setPositiveButton(tr("Cambiar")) { _, _ -> r.withOwner(tr("Cambiar el servicio de voz")) { end -> setService(s) { e -> end(); if (e != null) a.toast(e) } } }.setNegativeButton(tr("Cancelar"), null).show() }
+        .setPositiveButton(tr("Cambiar")) { _, _ -> r.work(tr("Cambiar el servicio de voz")) { end -> setService(s) { e -> end.with(e ?: tr("Listo."), e == null) } } }.setNegativeButton(tr("Cancelar"), null).show() }
     fun setService(s: VoiceService, done: (String?) -> Unit) = voiceDesk.setService(s.id) { e -> if (e == null) voiceDesk.readOwn { r.redraw() }; done(e?.let { tr("Tu OpenClaw no lo ha cambiado: %s", it) }) }
     fun voiceModelName(m: String): String = when (m) { "" -> voices.modelAuto.let { if (it.isEmpty()) tr("Automático") else tr("Automático (ahora, %s)", Voices.nice(it)) }; Models.NONE -> tr("El que tiene puesto tu OpenClaw"); "eleven_v3" -> tr("%s, más expresivo y más lento", Voices.nice(m)); else -> Voices.nice(m) }
     fun voiceModel(): String { if (voices.isTts || voices.models.isEmpty()) return tr("El que tiene puesto tu OpenClaw"); val m = voices.model; return if (m.isEmpty()) tr("El que tiene puesto tu OpenClaw") else Voices.nice(m) }
