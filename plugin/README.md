@@ -67,6 +67,12 @@ Your phones and conversations stay as they are. OpenClaw waits for the turns in 
    openclaw config set commands.ownerAllowFrom '["the other entries"]' --strict-json
    ```
 
+4. If you chose a time in **Settings > Automatic new conversation**, that setting stays in your OpenClaw, where it no longer does anything. To take it out:
+
+   ```sh
+   openclaw config unset session.resetByChannel.clawcharm
+   ```
+
 To pause it without uninstalling, run `openclaw plugins disable clawcharm`.
 
 The conversations on the channel are not deleted. They stay in OpenClaw as `agent:<agent>:clawcharm:direct:owner`.
@@ -103,6 +109,8 @@ They are called "Clawcharm" with and without fingerprint. They lose access at on
 - `channels.clawcharm`: the two lists.
 - `commands.ownerAllowFrom`: adds `account:clawcharm:default:owner`, so that OpenClaw treats you as the owner on this channel only. It is removed when the last phone leaves. Who is the owner on your other channels does not change, even if the list was empty.
 
+The app can also write `session.resetByChannel.clawcharm`, only if you choose a time in **Settings > Automatic new conversation** (Clawcharm 3.10.5 or later). It says when this channel starts a new conversation. Your other channels keep their own rules.
+
 When a phone is added or removed, OpenClaw applies the change and may reconnect your other channels, such as Telegram, for a moment.
 
 OpenClaw only offers to make someone the owner while approving a chat (`openclaw pairing approve <channel> <code>`) when that list is empty. If you connect the app first and Telegram later, add your Telegram user to the list yourself.
@@ -112,7 +120,7 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 - It uses three things that OpenClaw does not document as public: the device verified by the Gateway, the queue mode of a message and the folder where it keeps the smaller copies of photos. If an update removes the first one, the channel rejects everybody. If it moves the last one, Download may get the smaller copy. Run the tests again before you update.
 - Files of up to 25 MB. The channel keeps the last 500 messages with buttons or files, and the files for 60 days.
 - OpenClaw makes large photos smaller before it sends them. The chat shows that copy, and Download gets the original: the same bytes, with everything the camera saved, such as the place. The channel reads it with the agent's own permissions and keeps up to 250 MB of originals; then the oldest ones go. If it cannot tell which file a photo came from, or the original is over 25 MB, Download gets the copy and the app says so. For this you need Clawcharm 3.10.2.
-- Calls still use OpenClaw's own method, but they stay in the same conversation.
+- Calls still use OpenClaw's own method, but they stay in the same conversation. They do not start a new one after the time you chose, and they count as activity.
 
 ## Tests
 

@@ -8,7 +8,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 
 > **Note:** Clawcharm gets agent names from your OpenClaw. Some screenshots say "Bruno" because that is the name of my agent; you will see the name of yours. The chat, the call and the ones that say "Nova" show example data.
 
-**Features:** [Floating pet](#floating-pet) · [Chat](#chat) · [Its own channel](#its-own-channel-in-openclaw) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
+**Features:** [Floating pet](#floating-pet) · [Chat](#chat) · [Its own channel](#its-own-channel-in-openclaw) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [See what it changes](#see-what-it-changes-in-your-openclaw) · [Lock and settings](#lock-and-settings)
 
 **Get started:** [Requirements](#requirements) · [Build](#build) · [Connect](#connect)
 
@@ -53,6 +53,14 @@ openclaw gateway restart
 ```
 
 Then open the app and accept when it offers to turn the channel on. You do not have to pair the phone again.
+
+#### Automatic new conversation
+
+A conversation that never ends keeps growing, and your agent reads it again with each message. In **Settings → Automatic new conversation** you choose when a new one starts: after 4, 8 or 24 hours without writing, or only when you write `/new`.
+
+- It is a setting of your OpenClaw, and the app changes it only for this channel. It is off unless your OpenClaw already had one.
+- After that time, your next message starts the new conversation. The chat and your agent keep only the last few messages. What your agent has in its memory is not deleted.
+- A call does not start a new one: it continues the one you have, and counts as activity.
 
 The [plugin's own page](plugin/README.md) explains how to update it and how to go back. The channel is optional: without it, the app writes as if it were the web.
 
@@ -120,6 +128,15 @@ Say or type what you want to change. You see each change, before and after, and 
 
 Two sizes for your home screen. The small one shows your pet and its state; the large one adds shortcuts to write, call or ask for a summary of the day.
 
+### See what it changes in your OpenClaw
+
+Some options change your OpenClaw, such as creating an agent, choosing another voice service or turning the channel on, and that can take a while. A window shows each step, how long it takes and what your OpenClaw writes in its log, live.
+
+- **In the background** closes the window and the change goes on. Open it again from **Settings**. The app tells you when it is done.
+- Only one change runs at a time, so that two cannot overwrite each other.
+- If the connection is cut halfway, the app says that it does not know whether the change was made.
+- The app shows only the log lines about applying changes, hides identifiers and addresses, and does not save them.
+
 ### Lock and settings
 
 <p align="center">
@@ -134,7 +151,7 @@ Two sizes for your home screen. The small one shows your pet and its state; the 
 
 - Android 10 or later.
 - An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
-- For buttons, photos and files, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
+- For buttons, photos, files and automatic new conversations, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
 - Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
 
 ## Build
