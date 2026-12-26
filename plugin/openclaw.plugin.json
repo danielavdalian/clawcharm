@@ -1,0 +1,27 @@
+{
+  "id": "clawcharm",
+  "name": "Clawcharm",
+  "description": "Canal de la app Clawcharm: mensajes del dueño, respuestas y botones.",
+  "activation": { "onStartup": true },
+  "channels": ["clawcharm"],
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+  "channelConfigs": {
+    "clawcharm": {
+      "label": "Clawcharm",
+      "description": "La app Clawcharm de tu móvil.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "allowFrom": { "type": "array", "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
+          "summaryFrom": { "type": "array", "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        }
+      },
+      "uiHints": {
+        "allowFrom": { "label": "Móviles que pueden dar órdenes", "help": "La app se apunta sola al conectarla, tras tu huella. Un móvil que no esté aquí se rechaza." },
+        "summaryFrom": { "label": "Móviles que pueden pedir el resumen", "help": "La conexión sin huella. Solo puede leer y pedir el resumen que tú hayas escrito." }
+      }
+    }
+  }
+}

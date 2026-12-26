@@ -1,0 +1,17 @@
+{
+  "name": "openclaw-clawcharm",
+  "version": "1.0.2",
+  "description": "Talk to your OpenClaw agents from the Clawcharm app, on a channel of its own.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "files": ["index.js", "src", "openclaw.plugin.json", "README.md"],
+  "scripts": { "test": "node --test test/*.test.mjs",
+    "test:live": "node test/live/run.mjs" },
+  "peerDependencies": { "openclaw": ">=2026.12.15" },
+  "peerDependenciesMeta": { "openclaw": { "optional": true } },
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "channel": { "id": "clawcharm", "label": "Clawcharm", "blurb": "Habla con tus agentes desde la app Clawcharm." }
+  }
+}
