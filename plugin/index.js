@@ -15,7 +15,9 @@ import { MAX_FILE } from './src/files.js'
 import { createOutbox, reading } from './src/outbox.js'
 import { createPress } from './src/press.js'
 import { createSources, isCopy } from './src/sources.js'
-import { createTurn, readFiles } from './src/turn.js'
+import { createTurn } from './src/turn.js'
+import { MAX_ALL, MAX_COUNT, MAX_FILE as MAX_UP, createUploads, readFiles } from './src/uploads.js'
+import { createPresenter } from './src/widgets.js'
 
 const EVENT = 'plugin.clawcharm.message', DAY = 86_400_000
 let runtime, deliver = async () => { throw new Error('Clawcharm is still starting') }
@@ -82,8 +84,16 @@ export default defineChannelPluginEntry({
       if (last) ring(brief(message), sessionKey)   // Has cerrado la app antes de que acabara.
     }
 
+    /** Un gráfico. Va con la respuesta del turno en el que lo dibuja; si no es de esta conversación, es un mensaje que manda por su cuenta. */
+    const show = async ({ title, html, context }) => {
+      const agentId = agentIn(context.sessionKey), sessionKey = conversation(agentId), runId = context.sessionKey === sessionKey && context.currentMessageId ? String(context.currentMessageId) : undefined
+      const { message } = await outbox.add({ sessionKey, runId, page: { title, html } })
+      announce(runId ? message : { ...message, agentId, own: true }); if (!runId) ring(brief(message), sessionKey); return message.id
+    }
+    api.registerWidgetPresenter?.(createPresenter({ cfg, agentIn, show }))
+
     // ---- Desde la app ----
-    const turn = createTurn({ api, runtime: () => runtime, tell })
+    const turn = createTurn({ api, runtime: () => runtime, tell }), uploads = createUploads()
     /** Registra un método. [f] recibe quién llama, según el Gateway, y devuelve { ok, ... } o un rechazo. */
     const method = (name, scope, f) => api.registerGatewayMethod(`${ID}.${name}`, async ({ client, params, respond, context }) => {
       gate = context; const device = deviceOf(client); let r
@@ -96,7 +106,7 @@ export default defineChannelPluginEntry({
     const key = v => typeof v === 'string' && /^[\w-]{8,80}$/.test(v) ? v : null
     const denied = no('FORBIDDEN', 'This device is not in channels.clawcharm.allowFrom')
 
-    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, summary: role ? await summaries.lookup(device) ?? '' : '' }))
+    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, uploads: { files: MAX_COUNT, file: MAX_UP, all: MAX_ALL }, summary: role ? await summaries.lookup(device) ?? '' : '' }))
 
     // Alta y baja: solo la conexión de propietario, que ya aprobaste en tu equipo y va tras tu huella.
     method('enrol', 'operator.admin', async ({ device, p }) => {
@@ -114,17 +124,27 @@ export default defineChannelPluginEntry({
       return { ok: true }
     })
     method('forget', 'operator.admin', async ({ device, p }) => {
-      const ids = [device, ...(isDevice(p.companion) ? [p.companion] : [])]; for (const id of ids) { gone.add(id); await summaries.delete(id) }
+      const ids = [device, ...(isDevice(p.companion) ? [p.companion] : [])]; for (const id of ids) { gone.add(id); uploads.forget(id); await summaries.delete(id) }
       await api.runtime.config.mutateConfigFile({ afterWrite: { mode: 'auto' }, mutate: d => dropPhone(d, ids) })
       return { ok: true }
     })
 
+    // Un trozo de un fichero que vas a adjuntar. Como escribir, solo por la conexión que va tras tu huella.
+    method('upload', 'operator.write', async ({ device, role, p }) => {
+      if (role !== OWNER) return denied
+      const id = key(p.id); return id ? uploads.part(device, { ...p, id }) : no('INVALID_REQUEST', 'id is required')
+    })
     method('send', 'operator.write', async ({ device, role, p }) => {
       if (role !== OWNER) return denied
-      const id = key(p.idempotencyKey), agentId = agentOf(p.agentId), text = typeof p.message === 'string' ? p.message : '', { files, error } = readFiles(p.attachments)
-      if (!id) return no('INVALID_REQUEST', 'idempotencyKey is required'); if (!agentId) return no('INVALID_REQUEST', 'unknown agent'); if (error) return no('INVALID_REQUEST', error)
-      if (!text.trim() && !files.length) return no('INVALID_REQUEST', 'message or attachments required')
-      return once(`${device}:${id}`, () => turn({ role, agentId, sessionKey: conversation(agentId), id, text, files, thinking: word(p.thinking), queueMode: word(p.queueMode) }))
+      const id = key(p.idempotencyKey), agentId = agentOf(p.agentId), text = typeof p.message === 'string' ? p.message : ''
+      if (!id) return no('INVALID_REQUEST', 'idempotencyKey is required'); if (!agentId) return no('INVALID_REQUEST', 'unknown agent')
+      // Los ficheros se miran dentro: si el mensaje se repite porque se perdió la respuesta, ya no están, y tampoco hacen falta.
+      return once(`${device}:${id}`, async () => {
+        const { files, error } = readFiles(p.attachments, x => uploads.take(device, x)); if (error) return no('INVALID_REQUEST', error)
+        if (!text.trim() && !files.length) return no('INVALID_REQUEST', 'message or attachments required')
+        const r = await turn({ role, agentId, sessionKey: conversation(agentId), id, text, files, thinking: word(p.thinking), queueMode: word(p.queueMode) })
+        if (r.ok) uploads.drop(device, (p.attachments ?? []).map(a => a.upload).filter(Boolean)); return r
+      })
     })
     // La conexión sin huella no manda texto: solo puede pedir el que guardó la de propietario.
     method('summary', 'operator.write', async ({ device, role, p }) => {

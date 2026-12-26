@@ -4,6 +4,7 @@ import { adaptMessagePresentationForChannel } from 'openclaw/plugin-sdk/interact
 import { createChannelPluginBase, createChatChannelPlugin } from 'openclaw/plugin-sdk/channel-core'
 import { buildAgentSessionKey } from 'openclaw/plugin-sdk/routing'
 import { ACC, ID, OWNER, phones, section } from './access.js'
+import { HINT } from './widgets.js'
 
 const LABEL = 'Clawcharm'
 /** La conversación de Clawcharm con ese agente. */
@@ -46,6 +47,7 @@ export function createChannel({ sent, started }) {
         // Por aquí solo pasa lo que el agente manda con «message». Se marca, porque OpenClaw a veces lo presenta como la respuesta a tu mensaje, y no lo es.
         prepareSendPayload: ({ payload }) => ({ ...payload, channelData: { ...payload.channelData, [ID]: { ...payload.channelData?.[ID], tool: true } } }),
       },
+      agentPrompt: { messageToolHints: () => [HINT] },
       messaging: {
         targetPrefixes: [ID],
         normalizeTarget: raw => target(raw) ?? undefined,

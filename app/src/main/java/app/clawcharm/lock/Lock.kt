@@ -32,10 +32,14 @@ object Lock {
     private val now get() = SystemClock.elapsedRealtime()
     private val fresh get() = held != null && (now < until || busy())
     private val expire = Runnable { if (!fresh) held = null }
+    /** Cuándo se apagó la pantalla por última vez. */
+    private var darkAt = 0L
+    /** Se ha apagado la pantalla desde entonces, según el reloj del móvil. */
+    fun darkSince(t: Long) = darkAt >= t
 
     fun init(c: Context, s: LockSettings, busy: () -> Boolean, inCall: () -> Boolean) {
         app = c; settings = s; this.busy = busy; this.inCall = inCall
-        c.registerReceiver(object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { if (settings.after() < 0 && !inCall()) held = null } }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        c.registerReceiver(object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { darkAt = now; if (settings.after() < 0 && !inCall()) held = null } }, IntentFilter(Intent.ACTION_SCREEN_OFF))
     }
 
     /** Decide por lo que de verdad hay disponible, no solo por el ajuste. Sin situación, se pide siempre. */

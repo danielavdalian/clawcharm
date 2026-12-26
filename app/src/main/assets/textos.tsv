@@ -624,3 +624,28 @@ Guardar sus instrucciones	Save its instructions	Enregistrer ses instructions	Sei
 Leer la lista de agentes	Read the list of agents	Lire la liste des agents	Liste der Agenten lesen	Leggere l'elenco degli agenti	Ler a lista de agentes
 Cambiar el modelo de la conversación	Change the model of the conversation	Changer le modèle de la conversation	Modell der Unterhaltung ändern	Cambiare il modello della conversazione	Mudar o modelo da conversa
 Se ha cortado la conexión y no sé si ha quedado hecho. Vuelve a mirarlo en un momento.	The connection was cut and I don't know whether it was done. Check again in a moment.	La connexion a été coupée et je ne sais pas si c'est fait. Vérifie dans un instant.	Die Verbindung wurde unterbrochen, und ich weiß nicht, ob es geklappt hat. Sieh gleich noch einmal nach.	La connessione si è interrotta e non so se è stato fatto. Ricontrolla tra un momento.	A ligação foi cortada e não sei se ficou feito. Volta a ver daqui a pouco.
+Toca para ver el gráfico	Tap to see the chart	Touche pour voir le graphique	Tippen, um die Grafik zu sehen	Tocca per vedere il grafico	Toca para ver o gráfico
+Abriendo el gráfico	Opening the chart	Ouverture du graphique	Grafik wird geöffnet	Apertura del grafico	A abrir o gráfico
+No se ha podido abrir el gráfico. Toca para probar otra vez.	The chart could not be opened. Tap to try again.	Impossible d'ouvrir le graphique. Touche pour réessayer.	Die Grafik ließ sich nicht öffnen. Tippen, um es noch einmal zu versuchen.	Non è stato possibile aprire il grafico. Tocca per riprovare.	Não foi possível abrir o gráfico. Toca para tentar de novo.
+Este gráfico ya no está en tu OpenClaw.	This chart is no longer in your OpenClaw.	Ce graphique n'est plus dans ton OpenClaw.	Diese Grafik ist nicht mehr in deinem OpenClaw.	Questo grafico non è più nel tuo OpenClaw.	Este gráfico já não está no teu OpenClaw.
+Gráfico: %s	Chart: %s	Graphique : %s	Grafik: %s	Grafico: %s	Gráfico: %s
+¿Se lo envías a tu agente?	Send this to your agent?	L'envoyer à ton agent ?	An deinen Agenten senden?	Lo invii al tuo agente?	Envias isto ao teu agente?
+El gráfico «%s» quiere enviar esto en tu nombre:	The chart “%s” wants to send this on your behalf:	Le graphique « %s » veut envoyer ceci en ton nom :	Die Grafik „%s“ möchte das in deinem Namen senden:	Il grafico «%s» vuole inviare questo a tuo nome:	O gráfico «%s» quer enviar isto em teu nome:
+El gráfico quería enviar algo que no se puede mandar desde aquí.	The chart wanted to send something that can't be sent from here.	Le graphique voulait envoyer quelque chose qui ne peut pas partir d'ici.	Die Grafik wollte etwas senden, das von hier aus nicht geht.	Il grafico voleva inviare qualcosa che non si può mandare da qui.	O gráfico queria enviar algo que não se pode mandar daqui.
+Adjuntar	Attach	Joindre	Anhängen	Allega	Anexar
+Ampliar el chat	Expand the chat	Agrandir le chat	Chat vergrößern	Ingrandisci la chat	Ampliar o chat
+Archivo	File	Fichier	Datei	File	Ficheiro
+Archivos	Files	Fichiers	Dateien	File	Ficheiros
+Caben %s archivos por mensaje.	You can send %s files per message.	Tu peux envoyer %s fichiers par message.	Pro Nachricht passen %s Dateien.	Puoi inviare %s file per messaggio.	Cabem %s ficheiros por mensagem.
+Para más grandes, instala o actualiza el canal en tu OpenClaw.	For larger ones, install or update the channel in your OpenClaw.	Pour plus gros, installe ou mets à jour le canal dans OpenClaw.	Für größere: Kanal in OpenClaw installieren oder aktualisieren.	Per file più grandi, installa o aggiorna il canale in OpenClaw.	Para maiores, instala ou atualiza o canal no teu OpenClaw.
+De cualquier tipo, sin cambiar nada	Any type, exactly as they are	De tout type, sans rien changer	Jeder Typ, unverändert	Di qualsiasi tipo, senza modifiche	De qualquer tipo, sem alterar nada
+Toca para abrirlo	Tap to open it	Touche pour l'ouvrir	Tippen zum Öffnen	Tocca per aprirlo	Toca para abrir
+Entre todos pesan demasiado. El máximo es %s.	Together they are too large. The limit is %s.	Ensemble, ils sont trop lourds. La limite est de %s.	Zusammen sind sie zu groß. Das Maximum ist %s.	Insieme pesano troppo. Il massimo è %s.	Juntos pesam demasiado. O máximo é %s.
+Espera a que se carguen los archivos.	Wait for the files to load.	Attends que les fichiers se chargent.	Warte, bis die Dateien geladen sind.	Aspetta che i file si carichino.	Espera que os ficheiros carreguem.
+Fotos y vídeos	Photos and videos	Photos et vidéos	Fotos und Videos	Foto e video	Fotos e vídeos
+No se ha podido leer el archivo.	The file could not be read.	Impossible de lire le fichier.	Die Datei konnte nicht gelesen werden.	Non è stato possibile leggere il file.	Não foi possível ler o ficheiro.
+Quitar %s	Remove %s	Retirer %s	%s entfernen	Rimuovi %s	Remover %s
+Subiendo: %s	Uploading: %s	Envoi : %s	Wird hochgeladen: %s	Caricamento: %s	A enviar: %s
+Tu OpenClaw no encuentra ese archivo.	Your OpenClaw cannot find that file.	Ton OpenClaw ne trouve pas ce fichier.	Dein OpenClaw findet diese Datei nicht.	Il tuo OpenClaw non trova quel file.	O teu OpenClaw não encontra esse ficheiro.
+Volver	Back	Retour	Zurück	Indietro	Voltar
+«%s» pesa demasiado. El máximo es %s.	“%s” is too large. The limit is %s.	« %s » est trop lourd. La limite est de %s.	„%s“ ist zu groß. Das Maximum ist %s.	«%s» pesa troppo. Il massimo è %s.	«%s» pesa demasiado. O máximo é %s.

@@ -155,6 +155,7 @@ class Conversation(
             if (run != null || pending.isNotEmpty()) { missed = true; changed(); return@request } // no pisar lo que está llegando
             missed = false
             val h = History.read(r.optJSONArray("messages")); if (h.model.isNotEmpty()) signed = h.model
+            if (h.messages.any { m -> m.kept.any { l -> l.files.any { it.id in just && it.at.isNotEmpty() } } }) just.clear()
             val errors = messages.takeLastWhile { it.local }
             messages.clear(); messages += if (stored.isEmpty()) h.messages else Kept.merge(h.messages, stored.values.toList(), (r.optJSONArray("messages")?.length() ?: 0) < LAST, h.from); messages += errors
             changed()
@@ -179,7 +180,7 @@ class Conversation(
         // Propietario y limitada reciben lo mismo: cada paso se aplica una sola vez.
         if (seq >= 0) { if (seq <= (seen[k] ?: -1)) return; seen[k] = seq }
         // Lo de otras conversaciones no entra en este chat: solo avisa.
-        if (!here) { if (p.optString("state") == "final") p.optJSONObject("message").let { m -> val c = History.clipsIn(m); brief(History.said(m, c), c, emptyList()) }.takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
+        if (!here) { if (p.optString("state") == "final") p.optJSONObject("message").let { m -> val c = History.clipsIn(m); brief(History.answer(m, c), c, emptyList()) }.takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
         lastEventAt = timer.now
         if (name == "chat") answers(run, p) else works(run, p)
     }
@@ -208,7 +209,7 @@ class Conversation(
                 val x = m ?: Msg(false, "", run).also { messages += it }
                 val whole = p.optJSONObject("message")?.let(History::textOf)
                 x.text = when {
-                    !whole.isNullOrEmpty() -> whole
+                    !whole.isNullOrEmpty() -> History.bare(whole)
                     p.optBoolean("replace") -> p.optString("deltaText")
                     else -> x.text + p.optString("deltaText")
                 }
@@ -216,7 +217,7 @@ class Conversation(
             }
             "final" -> {
                 val clips = History.clipsIn(p.optJSONObject("message"))
-                val text = History.said(p.optJSONObject("message"), clips).ifEmpty { History.clean(m?.text.orEmpty()) }; val told = brief(text, clips, m?.kept.orEmpty())
+                val text = History.answer(p.optJSONObject("message"), clips).ifEmpty { History.bare(History.clean(m?.text.orEmpty())) }; val told = brief(text, clips, m?.kept.orEmpty())
                 if (told.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) { m.text = text; m.clips = clips } else messages += Msg(false, text, run, clips = clips)
                 finish(run)
                 if (told.isNotEmpty() && !open && !calls()) unread = true
@@ -284,24 +285,37 @@ class Conversation(
     }
 
     // ---- Lo que se envía ----
-    private inner class Out(val key: String, val text: String, val limited: Boolean, val voice: Boolean, val queueMode: String?, val audio: JSONObject?, val done: () -> Unit) {
+    private inner class Out(val key: String, val text: String, val limited: Boolean, val voice: Boolean, val queueMode: String?, val audio: JSONObject?, val files: List<Picked>, val msg: Msg, val done: () -> Unit) {
         var tries = 0; var sent = false
         val gw get() = if (limited) net.limited else owner
+        /** Cuánto ha subido de cada archivo. */
+        val got = IntArray(files.size)
+        /** Cuándo avanzó por última vez. */
+        var at = timer.now
+        fun left() = files.indices.firstOrNull { got[it] < files[it].bytes.size }
     }
     private val pending = mutableListOf<Out>()
     /** Hay algo saliendo. */
     val sending get() = pending.isNotEmpty() || pressing.isNotEmpty()
     val sendingAsOwner get() = pending.any { !it.limited } || pressing.isNotEmpty()
+    /** Los archivos del último mensaje, hasta que tu OpenClaw diga dónde los guarda: mientras, se sacan de aquí. */
+    private val just = HashMap<String, ByteArray>()
+    /** Lo que cabe ahora en un mensaje. */
+    val room: Room get() = channel.uploads?.takeIf { Channel.owns(key) }?.let { Room(it.optInt("files"), it.optLong("file"), it.optLong("all"), true) } ?: Room.SMALL
+    /** Por qué tanto por ciento van los archivos que están subiendo, o null si no sube ninguno. */
+    val uploading: Int? get() = pending.filter { it.left() != null }.takeIf { it.isNotEmpty() && room.parts }?.let { l -> (l.sumOf { o -> o.got.sumOf { it.toLong() } } * 100 / l.sumOf { o -> o.files.sumOf { it.bytes.size.toLong() } }).toInt() }
 
-    /** [viaLimited]: sin permiso de propietario. [voice]: dicho en una llamada. [audio]: lo que se manda, y [clip], cómo se ve en el chat. */
-    fun send(text: String, viaLimited: Boolean = false, voice: Boolean = false, hint: String = "", queueMode: String? = null, audio: JSONObject? = null, clip: Clip? = null, id: String = UUID.randomUUID().toString(), done: () -> Unit = {}) {
+    /** [viaLimited]: sin permiso de propietario. [voice]: dicho en una llamada. [audio]: lo que se manda, y [clip], cómo se ve en el chat. [files]: los archivos que has adjuntado. */
+    fun send(text: String, viaLimited: Boolean = false, voice: Boolean = false, hint: String = "", queueMode: String? = null, audio: JSONObject? = null, clip: Clip? = null, files: List<Picked> = emptyList(), id: String = UUID.randomUUID().toString(), done: () -> Unit = {}) {
         messages.removeAll { it.local }
-        messages += Msg(true, text, clips = listOfNotNull(clip))
+        val (heard, seen) = files.partition { it.kind == "audio" }
+        val m = Msg(true, text, clips = listOfNotNull(clip) + heard.mapIndexed { i, _ -> Clip(Clip.sent(id, i), 0) }, kept = Attached.together(id, seen.mapIndexed { i, f -> Attached(Attached.sent(id, i), f.name, f.kind, f.mime, f.bytes.size.toLong(), whole = true) })); messages += m
+        if (seen.isNotEmpty()) { just.clear(); seen.forEachIndexed { i, f -> just[Attached.sent(id, i)] = f.bytes } }
         if (run == null) mood = Mood.THINK
-        val o = Out(id, hint + text, viaLimited, voice, queueMode, audio, done); pending += o; net.tidy()
-        val wait = if (audio == null) 25_000L else 120_000L
-        // Con conexión y repitiéndolo, no es que no llegue: de eso se encarga [push].
-        fun late() { if (o !in pending || o.sent) return; if (o.gw.on && o.tries > 0) return timer.after(wait, ::late)
+        val o = Out(id, hint + text, viaLimited, voice, queueMode, audio, files, m, done); pending += o; net.tidy()
+        val wait = if (audio == null && files.isEmpty()) 25_000L else 120_000L
+        // Con conexión y repitiéndolo, no es que no llegue: de eso se encarga [push]. Lo que sube a trozos cuenta desde el último.
+        fun late() { if (o !in pending || o.sent) return; val more = o.at + wait - timer.now; if (more > 0) return timer.after(more, ::late); if (o.gw.on && o.tries > 0) return timer.after(wait, ::late)
             gone(o); fail(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", o.gw.reason.ifEmpty { tr("No llego a tu equipo") })) }
         timer.after(wait, ::late)
         flush(); changed()
@@ -313,16 +327,16 @@ class Conversation(
         // En una conversación del canal se escribe por el canal. La conexión sin huella no manda texto: solo puede pedir el resumen que ya guarda tu OpenClaw.
         // Si falla, falla: escribir entonces como la web se saltaría la lista de móviles permitidos. Las llamadas siguen por su sitio.
         val own = Channel.owns(key) && !o.voice; val method = if (!own) "chat.send" else if (o.limited) "clawcharm.summary" else "clawcharm.send"
+        val parts = own && room.parts; if (parts) o.left()?.let { return part(o, it) }
         val p = JSONObject().put("idempotencyKey", o.key).apply { if (own) put("agentId", agentInKey) else put("sessionKey", key); if (!own || !o.limited) put("message", o.text) }
         if (o.voice) { p.put("useTalkSettings", true); pets.think().takeIf { it in levels }?.let { p.put("thinking", it) } }
         if (o.queueMode != null) p.put("queueMode", o.queueMode)
-        if (o.audio != null) p.put("attachments", JSONArray().put(o.audio))
-        o.gw.request(method, p, if (o.audio == null) 60_000 else 240_000) { r, e ->
-            if (o !in pending) return@request
-            if (e != null && passing(e, own) && ++o.tries < if (slow(e, own)) 12 else 6) {
-                // La misma clave evita que el mensaje llegue dos veces.
-                o.sent = false; timer.after(if (slow(e, own)) 4000 else (e.retryAfter ?: 1500).coerceAtLeast(500)) { if (o in pending && !o.sent && o.gw.on) push(o) }; return@request
-            }
+        val with = listOfNotNull(o.audio) + o.files.mapIndexed { i, f -> JSONObject().put("type", f.kind).put("mimeType", f.mime).put("fileName", f.name).apply { if (parts) put("upload", upload(o, i)) else put("content", Base64.getEncoder().encodeToString(f.bytes)) } }
+        if (with.isNotEmpty()) p.put("attachments", JSONArray(with))
+        o.gw.request(method, p, if (with.isEmpty()) 60_000 else 240_000) { r, e ->
+            if (o !in pending || again(o, e, own)) return@request
+            // Tu OpenClaw se ha reiniciado entre medias y ya no los tiene.
+            if (parts && e?.message == "unknown upload" && ++o.tries < 3) { o.got.fill(0); return@request push(o) }
             gone(o)
             if (e == null) started(r!!.optString("runId"))
             // Primero se cambia de conversación: si no, el aviso se borraría con ella. Lo que escribiste se queda a la vista, para que puedas copiarlo.
@@ -333,13 +347,32 @@ class Conversation(
             changed()
         }
     }
+    private fun upload(o: Out, i: Int) = "${o.key}-$i"
+    /** Sube un trozo del archivo [i] y sigue. Tu OpenClaw contesta cuánto tiene: tras un corte se continúa desde ahí. */
+    private fun part(o: Out, i: Int) {
+        val b = o.files[i].bytes; val from = o.got[i]; val to = minOf(from + PART, b.size)
+        o.gw.request("clawcharm.upload", JSONObject().put("id", upload(o, i)).put("size", b.size).put("offset", from).put("data", Base64.getEncoder().encodeToString(b.copyOfRange(from, to))), 60_000) { r, e ->
+            if (o !in pending || again(o, e, true)) return@request
+            val now = r?.optInt("got") ?: -1
+            if (now < 0 || now <= from && ++o.tries > 6) { gone(o); fail(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", e?.message ?: tr("Respuesta no válida"))); return@request }
+            if (now > from) { o.tries = 0; o.at = timer.now; lastEventAt = timer.now }
+            o.got[i] = now.coerceAtMost(b.size); push(o); changed()
+        }
+    }
+    /** Lo repite dentro de un momento, si es de lo que se arregla solo. La misma clave evita que el mensaje llegue dos veces. */
+    private fun again(o: Out, e: GwError?, own: Boolean): Boolean {
+        if (e == null || !passing(e, own) || ++o.tries >= if (slow(e, own)) 12 else 6) return false
+        o.sent = false; timer.after(if (slow(e, own)) 4000 else (e.retryAfter ?: 1500).coerceAtLeast(500)) { if (o in pending && !o.sent && o.gw.on) push(o) }; return true
+    }
     /** Es cosa de un momento: se cortó, OpenClaw está arrancando o, por el canal, tarda. Repetirlo con la misma clave no lo manda dos veces. */
     private fun passing(e: GwError, own: Boolean) = e.code == "CLOSED" || e.code == "UNAVAILABLE" && e.retryAfter != null || own && (e.code == "TIMEOUT" || Channel.unknown(e))
     /** Los complementos tardan en estar listos cuando OpenClaw arranca: se insiste durante más rato y más despacio. */
     private fun slow(e: GwError, own: Boolean) = own && (Channel.unknown(e) || Channel.starting(e))
     /** Para la respuesta en curso. */
     fun abort() {
-        val waiting = pending.filter { !it.sent }; pending -= waiting.toSet(); waiting.forEach { it.done() }; net.tidy()
+        // Lo que todavía estaba subiendo no ha llegado a tu agente: se quita del todo.
+        val up = pending.filter { it.files.isNotEmpty() && (!it.sent || room.parts && it.left() != null) }; messages -= up.map { it.msg }.toSet()
+        val waiting = pending.filter { !it.sent || it in up }; pending -= waiting.toSet(); waiting.forEach { it.done() }; net.tidy()
         val p = JSONObject().put("sessionKey", key); run?.let { p.put("runId", it) }
         net.best.request("chat.abort", p); finish(null); changed()
     }
@@ -353,18 +386,20 @@ class Conversation(
         return c.id
     }
     /** Trae uno de los tuyos. Recién mandado, todavía no se sabe dónde lo ha guardado tu OpenClaw: se mira en el historial. */
-    private fun fetchSent(c: Clip, done: (ByteArray?, String?) -> Unit) {
+    private fun fetchSent(id: String, place: String, done: (ByteArray?, String?) -> Unit) {
+        just[id]?.let { return done(it, null) }
         val g = net.best; val k = key
         fun get(at: String) = g.download("/__openclaw__/assistant-media?source=" + URLEncoder.encode(at, "UTF-8") + "&sessionKey=" + URLEncoder.encode(k, "UTF-8"), signed = true, cb = done)
-        if (c.at.isNotEmpty()) return get(c.at)
+        if (place.isNotEmpty()) return get(place)
         g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", 40)) { r, e ->
-            val at = History.read(r?.optJSONArray("messages")).messages.flatMap { it.clips }.firstOrNull { it.id == c.id }?.at
-            if (at != null) get(at) else done(null, e?.message ?: tr("Tu OpenClaw no encuentra ese audio."))
+            val l = History.read(r?.optJSONArray("messages")).messages
+            val at = l.flatMap { it.clips }.firstOrNull { it.id == id }?.at ?: l.flatMap { m -> m.kept.flatMap { it.files } }.firstOrNull { it.id == id }?.at
+            if (at != null) get(at) else done(null, e?.message ?: tr("Tu OpenClaw no encuentra ese archivo."))
         }
     }
     /** Trae un audio. Para los de tu agente se pide cada vez un pase nuevo, que caduca a los pocos minutos. Devuelve el audio o por qué no se puede. */
     fun fetch(c: Clip, done: (ByteArray?, String?) -> Unit) {
-        if (c.mine) return fetchSent(c, done)
+        if (c.mine) return fetchSent(c.id, c.at, done)
         if (c.file.isNotEmpty()) return fetchFile(c.file, done = done)
         val g = net.best
         g.request("artifacts.download", JSONObject().put("sessionKey", key).put("artifactId", c.id)) { r, e ->
@@ -378,6 +413,8 @@ class Conversation(
         }
     }
 
+    /** Trae un archivo: uno de tu agente o uno que mandaste tú. */
+    fun fetchFile(f: Attached, done: (ByteArray?, String?) -> Unit) = if (f.mine) fetchSent(f.id, f.at, done) else fetchFile(f.id, done = done)
     /** Trae a trozos un archivo que guarda el canal, para no atascar la conexión con uno grande. [step]: por qué tanto por ciento va. */
     fun fetchFile(id: String, step: (Int) -> Unit = {}, done: (ByteArray?, String?) -> Unit) {
         val out = java.io.ByteArrayOutputStream()
@@ -400,6 +437,8 @@ class Conversation(
         val AGENT = Regex("^agent:([^:]+):(.+)$")
         /** Cuántos mensajes se piden. */
         const val LAST = 40
+        /** Lo que sube de una vez. Con trozos pequeños, lo demás que viaja por la misma conexión no espera. */
+        const val PART = 384 * 1024
         val KEPT = listOf("model", "modelProvider", "modelOverrideSource", "thinkingOptions", "thinkingDefault", "thinkingLevel")
     }
 }

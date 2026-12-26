@@ -6,6 +6,8 @@ import { createOnce } from '../src/once.js'
 import { createFiles } from '../src/files.js'
 import { createPress } from '../src/press.js'
 import { createSources, isCopy } from '../src/sources.js'
+import { MAX_ALL, MAX_FILE, createUploads, readFiles } from '../src/uploads.js'
+import { GUIDE, createPresenter, outside } from '../src/widgets.js'
 
 const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64), cfg = (s, more) => ({ channels: { clawcharm: s }, ...more })
 const store = (m = new Map()) => ({ m, registerIfAbsent: async (k, v) => m.has(k) ? false : (m.set(k, structuredClone(v)), true), register: async (k, v) => { m.set(k, structuredClone(v)) }, lookup: async k => m.get(k), delete: async k => m.delete(k) })
@@ -114,4 +116,41 @@ test('pulsar: si no llega al agente se puede repetir; un botón reutilizable, si
   const f = world(n => later(n === 1 ? no('UNAVAILABLE', 'x') : { ok: true })); assert.equal((await f.press({ id: 'm1', n: 0, key: '1' })).ok, false); assert.equal((await f.press({ id: 'm1', n: 1, key: '2' })).answer.label, 'No'); assert.deepEqual(f.sent, ['callback_data: s', 'callback_data: n'])
   const u = world(() => later(no('UNAVAILABLE', 'x', { unsure: true }))); await u.press({ id: 'm1', n: 0, key: '1' }); assert.ok(u.answers.m.has('m1'))
   const g = world(() => later({ ok: true }), { reusable: true }); await g.press({ id: 'm1', n: 0, key: '1' }); await g.press({ id: 'm1', n: 0, key: '1' }); await g.press({ id: 'm1', n: 0, key: '2' }); assert.equal(g.sent.length, 2); assert.equal(g.answers.m.size, 0); assert.equal((await g.press({ id: 'm1', n: 0, key: '3' })).again, true)
+})
+
+const agentIn = k => /^agent:([^:]+):/.exec(k ?? '')?.[1]
+test('gráficos: se nota lo que habría que traer de internet, y no lo que solo se nombra', () => {
+  for (const s of ['<script src="https://cdn.jsdelivr.net/npm/d3"></script>', "<script type=module>import x from 'https://esm.sh/x'</script>", '<link rel=stylesheet href=//fonts.bunny.net/css>', '<style>@import "https://a.es/x.css"</style>', '<div style="background:url(https://a.es/f.png)">', '<img alt="x" src=\'http://a.es/f.png\'>', '<svg><image href="https://a.es/f.png"/></svg>', '<script>fetch("https://a.es/datos")</script>', '<script>new WebSocket("wss://a.es")</script>', '<video src="https://a.es/v.mp4">']) assert.ok(outside(s), s)
+  for (const s of ['<svg xmlns="http://www.w3.org/2000/svg"><use href="#a"/></svg>', '<img src="data:image/png;base64,AA//BB">', '<p>Mira https://a.es</p>', '<a href="https://a.es">web</a>', '<pre>import x from "https://esm.sh/x"</pre>', '<script>// nota: https://a.es\nconst a = 1 // 2</script>', '<div style="background:url(#g)">']) assert.equal(outside(s), null, s)
+})
+test('gráficos: solo en la conversación de un móvil apuntado, y el fallo se le cuenta al agente', async () => {
+  let now = cfg({ allowFrom: [A], summaryFrom: [B] }); const shown = [], p = createPresenter({ cfg: () => now, agentIn, show: async x => { if (x.title === 'mal') throw new Error('lleno\nmás'); shown.push(x); return 'm1' } }), here = { messageChannel: 'clawcharm', sessionKey: 'agent:main:clawcharm:direct:owner' }
+  assert.ok(p.match(here)); for (const c of [undefined, {}, { ...here, messageChannel: 'telegram' }, { ...here, messageChannel: 'webchat' }, { ...here, sessionKey: undefined }]) assert.equal(p.match(c), false)
+  const page = (title, source) => p.present({ title, document: { source, html: `<html>${source}` }, context: here })
+  const ok = await page('Hola', '<p>hola</p>'); assert.ok(ok.ok); assert.equal(ok.value.receipt.primaryPlatformMessageId, 'm1'); assert.equal(shown[0].html, '<html><p>hola</p>')
+  const far = await page('Hola', '<script src="https://a.es/x.js"></script>'); assert.equal(far.ok, false); assert.match(far.error.message, /offline.*https:\/\/a\.es\/x\.js/); assert.equal((await page('mal', '<p>')).error.message, 'Clawcharm could not show it: lleno'); assert.equal(shown.length, 1)
+  now = cfg({ allowFrom: [A], summaryFrom: [B], enabled: false }); assert.equal(p.match(here), false); now = cfg({}); assert.equal((await p.availability(here)).ok, false)
+  assert.ok(p.description.length <= 160); assert.match(GUIDE, /offline/)
+})
+test('gráficos: se guardan aparte, con su título, y se bajan enteros', async () => {
+  const f = createFiles({ blobs: { m: new Map(), async register(k, b, meta) { this.m.set(k, { bytes: b, meta }) }, async lookup(k) { return this.m.get(k) } }, originals: store(), load: null }), k = await f.page('  Luz de hoy ', '<p>añil</p>')
+  assert.deepEqual([k.name, k.kind, k.mimeType, k.size], ['Luz de hoy', 'widget', 'text/html', Buffer.byteLength('<p>añil</p>')]); assert.equal(Buffer.from((await f.part(k.id, 0)).data, 'base64').toString(), '<p>añil</p>'); assert.equal((await f.page('', 'x')).name, 'Gráfico')
+})
+test('ficheros a trozos: se siguen donde se cortaron, cada uno es de su móvil y caducan', () => {
+  let now = 0; const u = createUploads({ now: () => now }), b = Buffer.from('hola, añil'), p = (offset, part, more) => u.part(A, { id: 'fichero-1', size: b.length, offset, data: part.toString('base64'), ...more })
+  assert.deepEqual(p(0, b.subarray(0, 4)), { ok: true, got: 4 }); assert.equal(u.take(A, 'fichero-1'), null)
+  // El mismo trozo dos veces, o uno que se salta algo, no lo estropea: dice por dónde va.
+  assert.equal(p(0, b.subarray(0, 4)).got, 4); assert.equal(p(8, b.subarray(8)).got, 4)
+  assert.equal(p(4, b.subarray(4)).got, b.length); assert.equal(u.take(A, 'fichero-1').toString(), 'hola, añil'); assert.equal(u.take(A, 'fichero-1').toString(), 'hola, añil'); assert.equal(u.take(B, 'fichero-1'), null)
+  assert.equal(p(b.length, b).ok, false); assert.equal(p(0, b, { size: 5 }).ok, false)
+  for (const bad of [{ size: 0 }, { size: MAX_FILE + 1 }, { size: 1.5 }, { size: 4, offset: -1 }, { size: 4, data: undefined }]) assert.equal(u.part(A, { id: 'otro-fichero', size: 4, offset: 0, data: 'aG9sYQ==', ...bad }).ok, false)
+  u.drop(A, ['fichero-1']); assert.equal(u.take(A, 'fichero-1'), null)
+  p(0, b); now = 11 * 60_000; assert.equal(u.take(A, 'fichero-1'), null); p(0, b); u.forget(A); assert.equal(u.take(A, 'fichero-1'), null)
+  // Entre todos no pueden llenar la memoria del equipo.
+  const big = n => u.part(A, { id: 'grande-' + n, size: MAX_FILE, offset: 0, data: 'aG9sYQ==' }).ok; assert.deepEqual([big(1), big(2), big(3)], [true, true, false]); assert.equal(MAX_ALL, 2 * MAX_FILE)
+})
+test('ficheros de un mensaje: dentro de él o ya subidos', () => {
+  const up = { type: 'file', mimeType: 'text/plain', fileName: 'a.txt', upload: 'x' }, take = id => id === 'x' ? Buffer.from('hola') : null
+  assert.deepEqual(readFiles([up], take).files.map(f => [f.data.toString(), f.name, f.kind]), [['hola', 'a.txt', 'file']]); assert.equal(readFiles([{ ...up, upload: 'y' }], take).error, 'unknown upload'); assert.equal(readFiles([up]).error, 'unknown upload')
+  assert.equal(readFiles([{ ...up, upload: undefined, content: 'aG9sYQ==' }]).files[0].data.toString(), 'hola'); assert.ok(readFiles([{ ...up, type: 'otro' }], take).error); assert.ok(readFiles(Array(11).fill(up), take).error)
 })

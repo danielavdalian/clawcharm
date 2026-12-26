@@ -30,7 +30,7 @@ object Download {
                 if (l.startsWith("content-length:", true)) size = l.substringAfter(':').trim().toLongOrNull() ?: -1
                 // Un OpenClaw que no conoce esa dirección contesta con su página web.
                 if (l.startsWith("content-type:", true)) page = "text/html" in l.lowercase() }
-            if (code != 200 || page) throw IOException(tr("Tu OpenClaw no encuentra ese audio."))
+            if (code != 200 || page) throw IOException(tr("Tu OpenClaw no encuentra ese archivo."))
             if (size > max) throw IOException(tr("Respuesta demasiado grande"))
             val out = ByteArrayOutputStream(if (size > 0) size.toInt() else 64 * 1024); val b = ByteArray(32 * 1024)
             while (size < 0 || out.size() < size) {

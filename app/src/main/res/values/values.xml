@@ -45,6 +45,10 @@
     </style>
     <!-- La barra de pestañas llega hasta abajo del todo. -->
     <style name="Main" parent="Base"><item name="android:navigationBarColor">@color/container</item></style>
+    <!-- El chat como una pantalla más de la app: del mismo color de arriba abajo. -->
+    <style name="Page" parent="Base">
+        <item name="android:windowBackground">@color/container</item><item name="android:statusBarColor">@color/container</item><item name="android:navigationBarColor">@color/container</item>
+    </style>
     <!-- Una ventana a pantalla completa dentro de otra. -->
     <style name="Whole" parent="Base">
         <item name="android:windowIsFloating">false</item><item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>

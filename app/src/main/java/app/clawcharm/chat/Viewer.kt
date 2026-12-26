@@ -72,7 +72,7 @@ class ZoomView(c: Context) : ImageView(c) {
     private fun place() { at.setScale(zoom.scale, zoom.scale); at.postTranslate(zoom.x, zoom.y); imageMatrix = at }
 }
 
-/** Una foto de tu agente a toda la pantalla. [save]: descarga la original, dice por dónde va y avisa al acabar. */
+/** Una foto del chat a toda la pantalla. [save]: descarga la original, dice por dónde va y avisa al acabar. */
 class Viewer(private val c: Context, private val f: Attached, private val save: (Attached, (Int) -> Unit, () -> Unit) -> Unit) {
     private val d = Dialog(c, R.style.Whole)
     fun show() {

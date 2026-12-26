@@ -27,6 +27,11 @@ export function createFiles({ blobs, originals, load }) {
   }
   return {
     keep,
+    /** Un gráfico: la página, tal como la ha montado OpenClaw. */
+    async page(title, html) {
+      const id = randomUUID(), bytes = Buffer.from(html), meta = { name: String(title).trim().slice(0, 120) || 'Gráfico', mimeType: 'text/html', kind: 'widget' }
+      if (bytes.length > MAX_FILE) throw new Error('the widget is too large'); await blobs.register(id, bytes, meta); return { id, ...meta, size: bytes.length }
+    },
     /** Un trozo de un archivo, para no atascar la conexión con uno grande. */
     async part(id, offset) {
       if (last?.id !== id) { const b = await blobs.lookup(id) ?? await originals.lookup(id); if (!b) return null; clearTimeout(last?.timer); last = { id, bytes: Buffer.from(b.bytes), timer: setTimeout(() => { last = undefined }, 60_000) }; last.timer.unref?.() }

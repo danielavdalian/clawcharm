@@ -28,8 +28,9 @@ Your agent lives on top of your other apps.
 
 ### Chat
 
-Write to your agent, or talk to it.
+Write to your agent, or talk to it. The pet, the widget and the notifications open the chat over what you are doing, without the keyboard. Swipe its header up, and it becomes a full screen of the app; what you were writing comes along.
 
+- **Photos and files:** tap the paper clip to send up to 10 with a message. Your agent gets them as they are; only photos over 6 MB, or in a format such as HEIC, are turned into a JPEG it can see. To send any photo untouched, pick it from **Files**. The app only sees what you pick.
 - **Voice messages:** hold the microphone to record and release it to send. Slide up to lock it, so you can listen before sending; slide left to discard it. Your agent gets the audio itself, and you can play both your messages and its own.
 - **Voice replies:** OpenClaw ships with them turned off. After pairing, the app offers to turn them on, so that your agent answers a voice message with another one.
 
@@ -39,7 +40,10 @@ Clawcharm can have a channel of its own in your OpenClaw, like Telegram or Whats
 
 - **Buttons**, to answer with a tap.
 - **Photos.** Tap one to see it full screen and zoom in. The chat shows a lighter copy, and **Download** saves the original, exactly as your agent has it. It may include details such as where the photo was taken.
-- **Files**, which you can save on your phone.
+- **Files.** Tap one to save it in Downloads, and again to open it.
+- **Charts and small tools** that you can touch, drawn inside the chat: a slider, a comparison, a diagram. See [below](#charts-you-can-touch).
+
+The channel also lets you send larger files: 25 MB each and 50 MB per message, with plugin 1.1.0 or later. Without it, everything in a message has to fit in 6 MB.
 
 > [!WARNING]
 > Your agent treats what arrives through this channel as **orders from you**. Before you install it, read [who can write, and what it does not protect](plugin/README.md#who-can-write).
@@ -53,6 +57,15 @@ openclaw gateway restart
 ```
 
 Then open the app and accept when it offers to turn the channel on. You do not have to pair the phone again.
+
+#### Charts you can touch
+
+Ask for "a chart of…", "a diagram of…" or "something to compare…", and your agent can draw it in the chat with OpenClaw's `show_widget` tool, in HTML or SVG. You need plugin 1.1.0 and Clawcharm 3.11.0 or later.
+
+- **They run on their own.** The app draws them without internet, without access to your files and without saving anything. If a chart needs something from outside, the plugin returns it to your agent to redo it.
+- **They cannot speak for you.** A button in a chart can suggest a message, but the app shows you the exact text and sends it only if you accept. Commands that start with `/` are never sent.
+- They follow your colors, in light and dark mode. The last three open by themselves; tap an older one to see it.
+- If your agent has a limited list of tools, `show_widget` has to be in it.
 
 #### Automatic new conversation
 
@@ -151,7 +164,7 @@ Some options change your OpenClaw, such as creating an agent, choosing another v
 
 - Android 10 or later.
 - An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
-- For buttons, photos, files and automatic new conversations, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
+- For buttons, photos, files, charts and automatic new conversations, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
 - Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
 
 ## Build
@@ -199,7 +212,7 @@ The code is organised by what the app does, not by technical layer. Under `app/s
 | `calls/` | Live calls: listening, turn taking, interruptions, the fast model and the voice |
 | `pets/` | Your pets, what each one has of its own, and the floating pet |
 | `agents/` | The agents in your OpenClaw: choosing, creating, renaming, deleting and who they may consult |
-| `chat/` | The conversation, voice messages, buttons, photos and files |
+| `chat/` | The conversation, voice messages, buttons, photos, files in both directions and charts |
 | `pairing/`, `lock/` | Connecting the phone, and the fingerprint, face or PIN lock |
 | `notices/`, `settings/` | Notifications, incoming calls and widgets; the settings screens |
 | `shared/` | What the rest uses: the Gateway connection, language, storage and design |

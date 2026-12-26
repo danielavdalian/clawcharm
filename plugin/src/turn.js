@@ -1,22 +1,7 @@
 // Un mensaje tuyo que entra por el canal: lo convierte en un turno del agente, con el remitente ya comprobado.
 import { runDetachedWebhookWork } from 'openclaw/plugin-sdk/webhook-request-guards'
 import { ACC, ID, OWNER, no } from './access.js'
-
-const MAX_FILE = 25 * 1024 * 1024, KINDS = ['audio', 'image', 'video', 'file']
-
-/** Los archivos que acompañan al mensaje, ya decodificados, o por qué no valen. */
-export function readFiles(list) {
-  if (list === undefined || list === null) return { files: [] }
-  if (!Array.isArray(list) || list.length > 10) return { error: 'attachments: expected at most 10 files' }
-  const files = []
-  for (const a of list) {
-    if (typeof a?.content !== 'string' || typeof a.mimeType !== 'string' || !KINDS.includes(a.type)) return { error: 'attachments: type, mimeType and content are required' }
-    if (a.content.length > MAX_FILE * 4 / 3 + 4) return { error: 'attachments: file too large' }
-    const data = Buffer.from(a.content, 'base64'); if (!data.length) return { error: 'attachments: empty file' }
-    files.push({ data, mimeType: a.mimeType, kind: a.type, name: typeof a.fileName === 'string' ? a.fileName : undefined, durationMs: Number.isFinite(a.durationMs) ? a.durationMs : undefined })
-  }
-  return { files }
-}
+import { MAX_FILE } from './uploads.js'
 
 /** [tell]: cuenta a la app lo que OpenClaw no reparte por este canal. */
 export function createTurn({ api, runtime, tell }) {

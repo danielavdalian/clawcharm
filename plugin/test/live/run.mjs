@@ -157,6 +157,22 @@ await check('salida: foto, archivo y audio se pueden bajar enteros', async () =>
   }
   const n = me.owner.events.length, r = await send(me.owner, 'INCRUSTA'), e = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.files, n); assert.equal(e.p.runId, r.payload.runId); assert.equal(e.p.files[0].kind, 'image'); assert.equal(e.p.files[0].whole, true); await over(me.owner, r.payload.runId, n)
 })
+await check('gráficos: llegan con su respuesta, la app los baja y el agente solo los ofrece en este canal', async () => {
+  const n = me.owner.events.length, r = await send(me.owner, 'manda GRAFICO'), e = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.files, n); assert.ok(e, 'no llega: ' + JSON.stringify(lines().at(-1)?.messages?.at(-1)).slice(0, 600)); await over(me.owner, r.payload.runId, n)
+  const [f] = e.p.files; assert.equal(e.p.runId, r.payload.runId); assert.equal(e.p.own, undefined); assert.deepEqual([f.kind, f.mimeType, f.name], ['widget', 'text/html', 'Calefacción de hoy']); assert.ok(JSON.stringify(e.p).length < 1000, 'la página no va en el aviso')
+  const page = (await get(me.limited, f)).toString(); assert.match(page, /sendPrompt\('Pon la calefacción/); assert.match(page, /--accent-fill/); denied(await other.owner.call('clawcharm.file', { id: f.id }))
+  const kept = (await me.limited.call('clawcharm.outbox', { sessionKey: K() })).payload.messages.find(x => x.id === e.p.id); assert.deepEqual(kept.files, e.p.files); assert.equal(kept.runId, r.payload.runId)
+  // OpenClaw solo le dice que existe: la indicación del canal le cuenta para qué, y al consultarla lee nuestras reglas.
+  const all = JSON.stringify(request('manda GRAFICO').messages); assert.match(all, /This chat can show drawings/); assert.match(all, /show_widget, /)
+  const d = me.owner.events.length, q = await send(me.owner, 'DESCRIBE'); assert.ok(await over(me.owner, q.payload.runId, d)); assert.match(textOf(lines().at(-1).messages.findLast(m => m.role === 'tool')), /inside the chat of the Clawcharm app[\s\S]*offline/)
+  // En la web OpenClaw sigue como siempre: nuestras indicaciones no salen de aquí.
+  const m = me.owner.events.length, w = await me.owner.call('chat.send', { sessionKey: 'agent:main:main', message: 'hola OTRAWEB', idempotencyKey: uuid() }); assert.ok(await over(me.owner, w.payload.runId, m)); assert.doesNotMatch(JSON.stringify(request('hola OTRAWEB')), /This chat can show drawings|Clawcharm app/)
+})
+await check('gráficos: el que necesita internet vuelve al agente con el motivo, y no llega a la app', async () => {
+  const n = me.owner.events.length, r = await send(me.owner, 'manda DEFUERA'); assert.ok(await over(me.owner, r.payload.runId, n)); assert.ok(!me.owner.events.slice(n).some(x => x.event === 'plugin.clawcharm.message' && x.p.files))
+  assert.match(textOf(lines().at(-1).messages.findLast(m => m.role === 'tool')), /offline[\s\S]*cdn\.jsdelivr\.net/)
+  const k = me.owner.events.length; await send(me.owner, 'manda DIBUJO', { agentId: 'luna' }); const e = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.files, k); assert.equal(e.p.sessionKey, K('luna')); assert.match((await get(me.owner, e.p.files[0])).toString(), /<svg viewBox/)
+})
 await check('fotos grandes: en el chat va la reducida, y para descargar, la original', async () => {
   const files = `${dir.replaceAll('\\', '/')}/ws`, whole = fs.readFileSync(path.join(files, 'grande.png')), sent = async (word, agentId, more) => { const n = me.owner.events.length, r = await send(me.owner, word, { agentId, ...more }), e = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.files, n, 30_000); assert.ok(e, word); await over(me.owner, r.payload.runId, n); return e.p.files }
   for (const [word, name = 'grande.png'] of [['manda GRANDE'], [`INCRUSTA [${files}/grande.png]`], ['INCRUSTA [./mi foto ñ.png]', 'mi foto ñ.png'], [`INCRUSTA [${slash(dir)}/otra/fuera.png]`, 'fuera.png']]) {
@@ -172,6 +188,18 @@ await check('un audio tuyo llega al agente y, si OpenClaw contesta con voz, la a
   const e = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.files, n); assert.ok(e, 'no llega la voz'); assert.equal(e.p.runId, r.payload.runId); assert.equal(e.p.files[0].kind, 'audio'); assert.ok((await get(me.owner, e.p.files[0])).length > 1000)
   const row = (await history(me.owner, K())).findLast(m => m.role === 'user' && m.__openclaw?.transport?.messageId === r.payload.runId); assert.match(JSON.stringify(row.__openclaw.media), /audio/)
   assert.equal((await send(me.owner, '', { attachments: [{ type: 'audio' }] })).error.code, 'INVALID_REQUEST')
+})
+await check('tus ficheros: suben a trozos, le llegan al agente y se pueden volver a abrir', async () => {
+  const pdf = Buffer.from('Lista de la compra: pan, leche y añil.\n'.repeat(40_000)), pic = fs.readFileSync(path.join(dir, 'ws', 'foto.png')), PART = 512 * 1024
+  const up = async (c, data) => { const id = uuid(); let got = 0; while (got < data.length) { const r = await c.call('clawcharm.upload', { id, size: data.length, offset: got, data: data.subarray(got, got + PART).toString('base64') }); if (!r.ok) return r; got = r.payload.got } return id }
+  assert.equal((await up(me.limited, pic)).error.code, 'FORBIDDEN'); const a = await up(me.owner, pdf), b = await up(me.owner, pic), list = [{ type: 'file', mimeType: 'text/plain', fileName: 'compra ñ.txt', upload: a }, { type: 'image', mimeType: 'image/png', fileName: 'foto.png', upload: b }]
+  const n = me.owner.events.length, id = uuid(), r = await send(me.owner, 'Mira FICHEROS', { idempotencyKey: id, attachments: list }); assert.ok(r.ok, JSON.stringify(r)); await over(me.owner, r.payload.runId, n)
+  assert.match(textOf(request('FICHEROS').messages.findLast(m => m.role === 'user' && textOf(m).includes('FICHEROS'))), /Lista de la compra/)
+  // Repetido porque se perdió la respuesta: ni falla ni llega dos veces.
+  const again = await send(me.owner, 'Mira FICHEROS', { idempotencyKey: id, attachments: list }); assert.ok(again.ok && again.payload.duplicate, JSON.stringify(again)); assert.equal((await send(me.owner, 'otra vez', { attachments: list })).error.message, 'unknown upload')
+  const row = (await history(me.owner, K())).findLast(m => m.role === 'user' && m.__openclaw?.transport?.messageId === r.payload.runId), media = [row.__openclaw.media].flat(); if (process.env.VER) console.log(JSON.stringify(row, null, 1))
+  assert.equal(media.length, 2); for (const [i, data] of [pdf, pic].entries()) { const at = media[i].url ?? media[i].path; assert.match(at, /^media:\/\/inbound\//)
+    const g = await fetch(`http://127.0.0.1:${PORT}/__openclaw__/assistant-media?source=${encodeURIComponent(at)}&sessionKey=${encodeURIComponent(K())}`, { headers: { authorization: 'Bearer ' + me.limited.token } }); if (process.env.VER) console.log(at, g.status, g.headers.get('content-type')); assert.equal(g.status, 200); assert.ok(Buffer.from(await g.arrayBuffer()).equals(data), at) }
 })
 await check('en cola: la respuesta a lo que mandas mientras contesta lleva su número, y no sale como un mensaje suelto', async () => {
   const n = me.owner.events.length, mine = p => me.owner.events.slice(n).filter(e => e.event === 'plugin.clawcharm.message' && !e.p.settled && p(e.p)), first = await send(me.owner, 'LENTO y luego'); assert.ok(first.ok)

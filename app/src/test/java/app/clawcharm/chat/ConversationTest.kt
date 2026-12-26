@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -187,5 +188,58 @@ class ConversationTest {
     @Test fun `un archivo llega a trozos`() {
         line(); val all = ByteArray(1000) { it.toByte() }; net.owner.answers["clawcharm.file"] = { p -> val o = p.getInt("offset"); JSONObject().put("size", all.size).put("data", java.util.Base64.getEncoder().encodeToString(all.copyOfRange(o, minOf(o + 300, all.size)))) }
         var got: ByteArray? = null; talk.fetch(Clip(Clip.kept("f1"), 0)) { b, _ -> got = b }; assertTrue(all.contentEquals(got)); assertEquals(4, net.owner.all("clawcharm.file").size)
+    }
+
+    @Test fun `la ruta de un archivo que acompaña a la respuesta no se ve, tampoco mientras llega`() {
+        line(); chat(K, "m1", 1, "delta", "Aquí va\nMEDIA:./informe.txt"); assertEquals("Aquí va", talk.messages.single().text)
+        chat(K, "m1", 2, "final", "Aquí va\nMEDIA:./informe.txt"); assertEquals("Aquí va", talk.messages.single().text); assertEquals("Aquí va", told.single().second)
+    }
+
+    // ---- Tus archivos ----
+    private val nota = Picked("lista ñ.txt", "text/plain", ByteArray(900_000) { (it % 251).toByte() })
+    private val foto = Picked("foto.jpg", "image/jpeg", ByteArray(10) { 7 })
+    /** Un canal que los recibe a trozos, como el de verdad: dice cuánto tiene y no se salta nada. */
+    private fun upload(): Map<String, java.io.ByteArrayOutputStream> {
+        val got = LinkedHashMap<String, java.io.ByteArrayOutputStream>(); net.owner.answers["clawcharm.who"] = { JSONObject().put("role", "owner").put("owner", true).put("session", "agent:{agent}:clawcharm:direct:owner").put("agent", "main").put("uploads", JSONObject().put("files", 10).put("file", 25_000_000L).put("all", 50_000_000L)) }
+        net.owner.answers["clawcharm.upload"] = { p -> val o = got.getOrPut(p.getString("id")) { java.io.ByteArrayOutputStream() }; if (p.getInt("offset") == o.size()) o.write(java.util.Base64.getDecoder().decode(p.getString("data"))); JSONObject().put("got", o.size()) }
+        line(); channel.linked(net.owner, true); return got
+    }
+    private fun sent() = net.owner.last("clawcharm.send").params.getJSONArray("attachments").let { l -> (0 until l.length()).map(l::getJSONObject) }
+
+    @Test fun `los archivos suben a trozos y el mensaje solo dice cuáles son`() {
+        val got = upload(); assertTrue(talk.room.parts); talk.send("Mira", files = listOf(nota, foto), id = "envio-01")
+        assertEquals(listOf("envio-01-0", "envio-01-1"), got.keys.toList()); assertTrue(nota.bytes.contentEquals(got.getValue("envio-01-0").toByteArray())); assertTrue(net.owner.all("clawcharm.upload").size >= 4)
+        assertEquals(listOf("envio-01-0", "envio-01-1"), sent().map { it.getString("upload") }); assertEquals(listOf("file", "image"), sent().map { it.getString("type") }); assertFalse(sent().any { it.has("content") }); assertEquals("lista ñ.txt", sent()[0].getString("fileName"))
+        val l = talk.messages.single().kept.single().files; assertEquals(listOf("file", "image"), l.map { it.kind }); assertTrue(l.all { it.mine }); assertNull(talk.uploading); assertFalse(talk.sending)
+        // Recién mandado, el móvil todavía lo tiene: no hace falta que tu OpenClaw lo haya guardado.
+        var b: ByteArray? = null; val n = net.owner.all("chat.history").size; talk.fetchFile(l[0]) { r, _ -> b = r }; assertTrue(nota.bytes.contentEquals(b)); assertEquals(n, net.owner.all("chat.history").size)
+    }
+    @Test fun `si se corta mientras suben, sigue desde donde iba y no los manda dos veces`() {
+        val got = upload(); val go = net.owner.answers.getValue("clawcharm.upload"); var n = 0
+        net.owner.answers["clawcharm.upload"] = { p -> if (++n == 2) GwError("CLOSED", "se cortó", null, null) else go(p) }
+        talk.send("Mira", files = listOf(nota), id = "envio-02"); assertTrue(talk.sending); assertEquals(43, talk.uploading); assertTrue(net.owner.all("clawcharm.send").isEmpty())
+        timer.run(5000); assertTrue(nota.bytes.contentEquals(got.getValue("envio-02-0").toByteArray())); assertEquals(1, net.owner.all("clawcharm.send").size); assertEquals(393_216, net.owner.all("clawcharm.upload")[2].params.getInt("offset"))
+    }
+    @Test fun `si tu OpenClaw se reinicia y los pierde, suben otra vez`() {
+        val got = upload() as MutableMap; val ok = net.owner.answers.getValue("clawcharm.send"); var n = 0
+        net.owner.answers["clawcharm.send"] = { p -> if (++n == 1) { got.clear(); GwError("INVALID_REQUEST", "unknown upload", null, null) } else ok(p) }
+        talk.send("", files = listOf(foto), id = "envio-03"); assertEquals(2, n); assertEquals(2, net.owner.all("clawcharm.upload").size); assertFalse(talk.messages.any { it.local })
+    }
+    @Test fun `parar mientras suben lo quita, y no llega nada`() {
+        upload(); net.owner.answers["clawcharm.upload"] = { null }; talk.send("Mira", files = listOf(foto), id = "envio-04"); assertEquals(0, talk.uploading)
+        talk.abort(); assertTrue(talk.messages.isEmpty()); assertFalse(talk.sending); net.owner.last("clawcharm.upload").cb(JSONObject().put("got", 10), null); assertTrue(net.owner.all("clawcharm.send").isEmpty())
+    }
+    @Test fun `sin el canal, o con uno de antes, van dentro del mensaje y caben menos`() {
+        line(); assertFalse(talk.room.parts); assertTrue(talk.room.all < 10_000_000); talk.send("Mira", files = listOf(foto), id = "envio-05")
+        assertEquals(java.util.Base64.getEncoder().encodeToString(foto.bytes), sent().single().getString("content")); assertTrue(net.owner.all("clawcharm.upload").isEmpty())
+    }
+    @Test fun `lo que mandaste sigue en el historial, sin el texto que OpenClaw copia para tu agente`() {
+        fun at(name: String, type: String, kind: String) = JSONObject().put("url", "media://inbound/$name").put("contentType", type).put("kind", kind)
+        val doc = "compra_ñ---08d6e077-f707-4a9a-8a4b-1648589a7113.txt"; val both = arrayOf(at(doc, "text/plain", "document"), at("foto---1fabc5f2-1579-4c9f-833c-6757dd41c6d6.png", "image/png", "image"))
+        val m = read(you("Mira\n\n<file name=\"$doc\" mime=\"text/plain\">\npan y leche\n...(truncated)...", "envio-06:user", *both)).single(); val l = m.kept.single().files
+        assertEquals("Mira", m.text); assertEquals(listOf("compra_ñ.txt", "foto.png"), l.map { it.name }); assertEquals(listOf("file", "image"), l.map { it.kind }); assertEquals("media://inbound/$doc", l[0].at)
+        // El mismo nombre que al mandarlo: así no se trae otra vez.
+        assertEquals(Attached.sent("envio-06", 1), l[1].id); assertEquals("", read(you("<file name=\"$doc\" mime=\"text/plain\">\npan\n</file>", "envio-07:user", both[0])).single().text)
+        assertEquals("<file name=\"a\" mime=\"b\"> es mío", read(you("<file name=\"a\" mime=\"b\"> es mío", "envio-08:user")).single().text)
     }
 }

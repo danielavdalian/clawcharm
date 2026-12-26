@@ -11,8 +11,18 @@ class Choice(val n: Int, val label: String, val style: String, val url: String, 
 class Block(val type: String, val text: String, val buttons: List<Choice>)
 /** Lo que se contestó. */
 class Answer(val n: Int, val label: String)
-/** Un archivo de tu agente. [kind]: «audio», «image», «video» o «file». [original]: la foto sin reducir. [whole]: ya es la original. Una foto sin ninguno de los dos puede ser una copia reducida. */
-class Attached(val id: String, val name: String, val kind: String, val mime: String, val size: Long, val original: Attached? = null, val whole: Boolean = false)
+/** Un archivo de tu agente, o uno tuyo. [kind]: «audio», «image», «video», «widget» (un gráfico) o «file». [original]: la foto sin reducir. [whole]: ya es la original. Una foto sin ninguno de los dos puede ser una copia reducida. [at]: dónde guarda tu OpenClaw uno que mandaste tú. */
+class Attached(val id: String, val name: String, val kind: String, val mime: String, val size: Long, val original: Attached? = null, val whole: Boolean = false, val at: String = "") {
+    /** Lo mandaste tú. */
+    val mine get() = id.startsWith(SENT)
+    companion object {
+        private const val SENT = "sent:"
+        /** El nombre sale del envío: así es el mismo antes y después de que lo cuente tu OpenClaw, y no hay que traerlo otra vez. */
+        fun sent(key: String, n: Int) = "$SENT$key/$n"
+        /** Los que van en un mensaje tuyo. */
+        fun together(key: String, l: List<Attached>) = if (l.isEmpty()) emptyList() else listOf(Kept(SENT + key, "", 0, "", "", "", false, emptyList(), l, null))
+    }
+}
 
 /**
  * Lo que el canal guarda de un mensaje porque OpenClaw no lo apunta en la conversación: sus botones, lo que has contestado y sus archivos.

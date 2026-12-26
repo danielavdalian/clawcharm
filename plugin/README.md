@@ -1,6 +1,6 @@
 # Clawcharm channel for OpenClaw
 
-This plugin gives the Clawcharm app a channel of its own in your OpenClaw. With it, your agent knows that you are writing from the app and not from the web, and it can send you buttons, photos, files and audio.
+This plugin gives the Clawcharm app a channel of its own in your OpenClaw. With it, your agent knows that you are writing from the app and not from the web, and it can send you buttons, photos, files, audio and charts that you can touch. You can send it photos and files too.
 
 It is optional. Without it, the app keeps working and writes as if it were the web.
 
@@ -9,7 +9,7 @@ It is optional. Without it, the app keeps working and writes as if it were the w
 
 ## Install
 
-You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Version 1.0.2 is tested with OpenClaw 2026.12.15, and 1.0.0 also with 2026.12.17. Run this on the computer where OpenClaw runs.
+You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Version 1.1.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
 
 1. Save a copy of your configuration. `openclaw config file` prints where it is.
 
@@ -83,7 +83,7 @@ Each phone has two connections, and each one is a different device for OpenClaw:
 
 | Connection | List | What it can do on this channel |
 |---|---|---|
-| With fingerprint | `allowFrom` | Write, press buttons, and add or remove this phone |
+| With fingerprint | `allowFrom` | Write, send files, press buttons, and add or remove this phone |
 | Without fingerprint | `summaryFrom` | Read, and ask for the summary. It cannot send its own text: it asks for the one you saved with your fingerprint |
 
 - Both lists start empty. A device that is not in them is rejected, even if it is paired.
@@ -104,6 +104,16 @@ openclaw devices remove <deviceId>
 
 They are called "Clawcharm" with and without fingerprint. They lose access at once.
 
+### Charts
+
+Your agent draws charts with OpenClaw's own `show_widget` tool. The plugin only tells OpenClaw that this channel can show them, and gives your agent a short note about it. Each chart is a page with code that your agent writes, so the app does not trust it:
+
+- It draws the page without internet, files, camera, microphone or storage. The plugin also rejects a chart that needs something from outside and tells your agent why.
+- A button in a chart can only suggest a message. The app shows you the exact text, without invisible characters, and sends it if you accept. It never sends commands that start with `/` or `!`.
+- Only the phones in the two lists can download it.
+
+If your agent has a limited list of tools, `show_widget` has to be in it. The plugin does not change that list.
+
 ## What it changes in your configuration
 
 - `channels.clawcharm`: the two lists.
@@ -118,7 +128,9 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 ## Limits
 
 - It uses three things that OpenClaw does not document as public: the device verified by the Gateway, the queue mode of a message and the folder where it keeps the smaller copies of photos. If an update removes the first one, the channel rejects everybody. If it moves the last one, Download may get the smaller copy. Run the tests again before you update.
-- Files of up to 25 MB. The channel keeps the last 500 messages with buttons or files, and the files for 60 days.
+- Charts of up to 1 MB, about as wide as the phone. Their links do not open, and frames (`iframe`) and OpenClaw's dashboard features do not work in them.
+- What you send: up to 10 files per message, 25 MB each and 50 MB in all. They arrive in parts, so a cut in the connection does not start them again. The plugin holds them in memory until you send the message, for 10 minutes at most; after that, OpenClaw keeps them like the ones from any other channel.
+- What your agent sends: files of up to 25 MB. The channel keeps the last 500 messages with buttons or files, and the files for 60 days.
 - OpenClaw makes large photos smaller before it sends them. The chat shows that copy, and Download gets the original: the same bytes, with everything the camera saved, such as the place. The channel reads it with the agent's own permissions and keeps up to 250 MB of originals; then the oldest ones go. If it cannot tell which file a photo came from, or the original is over 25 MB, Download gets the copy and the app says so. For this you need Clawcharm 3.10.2.
 - Calls still use OpenClaw's own method, but they stay in the same conversation. They do not start a new one after the time you chose, and they count as activity.
 
@@ -126,7 +138,7 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 
 ```sh
 npm test            # The rules, in a second.
-npm run test:live   # Against a real, empty OpenClaw with a pretend model, in about 4 minutes.
+npm run test:live   # Against a real, empty OpenClaw with a pretend model, in about 5 minutes.
 ```
 
 `test:live` creates its own OpenClaw in a temporary folder and never touches yours. It needs `openclaw` installed and ports 18990 and 18999 free. To test another version, install it in a separate folder and set `OPENCLAW_BIN` to its `openclaw.mjs`.

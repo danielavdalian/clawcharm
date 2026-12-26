@@ -4,7 +4,7 @@ import android.view.View
 import android.widget.LinearLayout
 import app.clawcharm.R
 import app.clawcharm.agentBook
-import app.clawcharm.chat.ChatActivity
+import app.clawcharm.chat.ChatPage
 import app.clawcharm.conversation
 import app.clawcharm.lock.Gate
 import app.clawcharm.lock.Sit
@@ -29,7 +29,7 @@ class Connectors(private val r: Rows) {
     private val a = r.a
     /** Un encargo para tu agente, que puedes retocar antes de mandarlo. */
     fun request(text: String) = r.write(tr("Pedírselo a %s", agentBook.label), tr("Lo hará tu agente en tu OpenClaw. No escribas aquí claves ni contraseñas: si hacen falta, ponlas tú en tu equipo."), text, tr("Enviar"), 4) { t ->
-        if (t.isNotEmpty()) Gate.open(a, tr("Pedírselo a tu agente"), Sit.SET, ok = { val e = OpenClaw.unlock(); if (e != null) a.toast(e) else { conversation.send(t); a.startActivity(ChatActivity.intent(a, true)) } }, no = {}) }
+        if (t.isNotEmpty()) Gate.open(a, tr("Pedírselo a tu agente"), Sit.SET, ok = { val e = OpenClaw.unlock(); if (e != null) a.toast(e) else { conversation.send(t); a.startActivity(ChatPage.intent(a, true)) } }, no = {}) }
     private class Item(val name: String, val state: String, val good: Boolean, val bad: Boolean = false)
     /** OpenClaw solo enumera los canales que ya tienes puestos: estos son los habituales de su documentación. */
     private val COMMON = listOf("telegram" to "Telegram", "whatsapp" to "WhatsApp", "discord" to "Discord", "slack" to "Slack", "signal" to "Signal", "googlechat" to "Google Chat", "msteams" to "Microsoft Teams", "matrix" to "Matrix", "imessage" to "iMessage")

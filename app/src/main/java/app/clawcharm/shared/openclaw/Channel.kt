@@ -28,6 +28,8 @@ class Channel(
     fun key(agent: String) = saved.channel().replace(AGENT, agent.ifEmpty { saved.channelAgent() })
     /** El texto que pedirá la conexión sin huella: no lo manda ella, lo guarda antes en tu OpenClaw la de propietario. */
     var kept = ""; private set
+    /** Lo que admite al adjuntar archivos, tal como lo cuenta, o null si es de antes de que pudiera. */
+    var uploads: JSONObject? = null; private set
     /** Se está apuntando este móvil. */
     var busy = false; private set(v) { field = v; changed() }
 
@@ -54,7 +56,7 @@ class Channel(
         }
     }
     private fun seen(r: JSONObject, owner: Boolean) {
-        kept = r.optString("summary"); if (busy) return
+        kept = r.optString("summary"); uploads = r.optJSONObject("uploads"); if (busy) return
         if (!owner) { out = r.optString("role") != "summary"; state = if (on && !out) State.READY else State.OFFERED; return }
         if (!ready(r)) { state = State.OFFERED; return leave() }
         use(r); if (out || kept != text()) save { _, _ -> }
@@ -126,7 +128,7 @@ class Channel(
     /** Este móvil se va: el canal deja de aceptarlo. Si no se puede, se sigue igual, porque después se da de baja el móvil entero. */
     fun forget(then: () -> Unit) { if (net.owner.has("clawcharm.forget")) net.owner.request("clawcharm.forget", me(), 8000) { _, _ -> then() } else then() }
     /** Otro OpenClaw, o ninguno. */
-    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; out = false; renewal = null; state = State.UNKNOWN }
+    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; uploads = null; out = false; renewal = null; state = State.UNKNOWN }
 
     companion object {
         const val WHO = "clawcharm.who"

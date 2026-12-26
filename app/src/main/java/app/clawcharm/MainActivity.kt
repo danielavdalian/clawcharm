@@ -20,7 +20,7 @@ import android.widget.TextView
 import app.clawcharm.agents.domain.Models
 import app.clawcharm.calls.domain.CallSettings
 import app.clawcharm.calls.ui.CallActivity
-import app.clawcharm.chat.ChatActivity
+import app.clawcharm.chat.ChatPage
 import app.clawcharm.lock.Gate
 import app.clawcharm.lock.Sit
 import app.clawcharm.notices.AgentRequests
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
         val ask = row(wish.weight(), iconButton(R.drawable.i_mic, tr("Dictar"), R.color.sc, R.color.onsc, r = 16) { dictate() }).apply { background = round(R.color.surface, 20); setPadding(0, 0, dp(8), 0) }
         callBtn = main("", R.drawable.i_call, 88) { startActivity(CallActivity.start(this)) }
         tools = column(
-            row(callBtn.weight(1.35f, dp(88)), tonal(tr("Chat"), R.drawable.i_chat, 88, 28) { startActivity(ChatActivity.intent(this)) }.apply { contentDescription = tr("Abrir el chat") }.weight(1f, dp(88)), gap = 8),
+            row(callBtn.weight(1.35f, dp(88)), tonal(tr("Chat"), R.drawable.i_chat, 88, 28) { startActivity(ChatPage.intent(this)) }.apply { contentDescription = tr("Abrir el chat") }.weight(1f, dp(88)), gap = 8),
             card(tr("Configúrala con tus palabras"), tr("Di qué quieres cambiar de la app o qué quieres conectar a tu OpenClaw. Verás los cambios antes de aplicarlos."), ask, go),
             group(set.alerts(true)), gap = 16)
         return pane("", hero, pairing.view, perms.view, line.view, aloud.view, tools)
@@ -186,7 +186,7 @@ class MainActivity : Activity() {
         if ((nav.visibility == View.VISIBLE) != OpenClaw.paired) nav.requestLayout()
         line.refresh(); aloud.refresh(); if (pairing.refresh()) refresh()
         // Primera conexión: el canal ya funciona, así que se abre el chat.
-        if (front && joined) { joined = false; startActivity(ChatActivity.intent(this, Pairing.fresh)) }
+        if (front && joined) { joined = false; startActivity(ChatPage.intent(this, Pairing.fresh)) }
     }
 
     /** Vuelve a pintar tras un cambio de ajustes. */
@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         val e = OpenClaw.unlock(); if (e != null) toast(e) else modelRace.run(to) { render() } }, no = {})
 
     private fun teach() = Gate.open(this, tr("Enseñarle a llamarte"), Sit.SET, ok = {
-        val e = OpenClaw.unlock(); if (e != null) toast(e) else { conversation.send(AgentRequests.lesson()); startActivity(ChatActivity.intent(this, true)) } }, no = {})
+        val e = OpenClaw.unlock(); if (e != null) toast(e) else { conversation.send(AgentRequests.lesson()); startActivity(ChatPage.intent(this, true)) } }, no = {})
     fun refresh() { perms.refresh(); line.refresh(); aloud.refresh(); set.refresh(); pet.refresh() }
 
     fun togglePet() {
