@@ -1,6 +1,6 @@
 # Clawcharm
 
-An Android pet that floats over your apps and connects to **your own [OpenClaw](https://openclaw.ai) agent**: chat, voice messages and live calls.
+An Android pet that floats over your apps and connects to **your own [OpenClaw](https://openclaw.ai) agent**: chat, voice messages and live calls. It has [its own channel](#its-own-channel-in-openclaw), which you can install in your OpenClaw.
 
 <p align="center">
   <img src="docs/screenshots/clawcharm.png" width="100%" alt="Home, chat, a live call and the Pet screen">
@@ -8,7 +8,7 @@ An Android pet that floats over your apps and connects to **your own [OpenClaw](
 
 > **Note:** Clawcharm gets agent names from your OpenClaw. Some screenshots say "Bruno" because that is the name of my agent; you will see the name of yours. The chat, the call and the ones that say "Nova" show example data.
 
-**Features:** [Floating pet](#floating-pet) · [Chat](#chat) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
+**Features:** [Floating pet](#floating-pet) · [Chat](#chat) · [Its own channel](#its-own-channel-in-openclaw) · [Live calls](#live-calls) · [Models and instructions](#you-choose-each-step-of-a-call) · [Your own pets](#your-own-pets) · [Agents](#an-agent-for-each-pet) · [In your own words](#set-it-up-in-your-own-words) · [Widgets](#widgets) · [Lock and settings](#lock-and-settings)
 
 **Get started:** [Requirements](#requirements) · [Build](#build) · [Connect](#connect)
 
@@ -33,11 +33,28 @@ Write to your agent, or talk to it.
 - **Voice messages:** hold the microphone to record and release it to send. Slide up to lock it, so you can listen before sending; slide left to discard it. Your agent gets the audio itself, and you can play both your messages and its own.
 - **Voice replies:** OpenClaw ships with them turned off. After pairing, the app offers to turn them on, so that your agent answers a voice message with another one.
 
-With the [Clawcharm channel](plugin/README.md), an optional plugin for your OpenClaw, your agent also knows that you write from the app and can send you:
+### Its own channel in OpenClaw
+
+Clawcharm can have a channel of its own in your OpenClaw, like Telegram or WhatsApp. It is a plugin that comes in this repository, in [`plugin/`](plugin/README.md). With it, your agent knows that you write from the app and not from the web, in a conversation of its own, and it can send you:
 
 - **Buttons**, to answer with a tap.
 - **Photos.** Tap one to see it full screen and zoom in. The chat shows a lighter copy, and **Download** saves the original, exactly as your agent has it. It may include details such as where the photo was taken.
 - **Files**, which you can save on your phone.
+
+> [!WARNING]
+> Your agent treats what arrives through this channel as **orders from you**. Before you install it, read [who can write, and what it does not protect](plugin/README.md#who-can-write).
+
+To install it, run this on the computer where OpenClaw runs:
+
+```sh
+git clone https://github.com/danielavdalian/clawcharm
+openclaw plugins install ./clawcharm/plugin --force --accept-capabilities
+openclaw gateway restart
+```
+
+Then open the app and accept when it offers to turn the channel on. You do not have to pair the phone again.
+
+The [plugin's own page](plugin/README.md) explains how to update it and how to go back. The channel is optional: without it, the app writes as if it were the web.
 
 ### Live calls
 
@@ -117,7 +134,7 @@ Two sizes for your home screen. The small one shows your pet and its state; the 
 
 - Android 10 or later.
 - An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
-- For buttons, photos and files, the [Clawcharm channel](plugin/README.md) in that OpenClaw. The app works without it.
+- For buttons, photos and files, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
 - Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
 
 ## Build
@@ -144,7 +161,7 @@ The APK is written to `app/build/outputs/apk/release/`.
 
 This gives the phone **owner access** to your agent, so approve only your own devices.
 
-If your OpenClaw has the [Clawcharm channel](plugin/README.md), the app turns it on in this same step. You can also install it later: the app offers it without pairing again.
+If your OpenClaw has the [Clawcharm channel](#its-own-channel-in-openclaw), the app turns it on in this same step. You can also install it later: the app offers it without pairing again.
 
 ## Layout
 
