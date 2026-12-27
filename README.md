@@ -91,7 +91,8 @@ Talk to your agent as on a phone call, and interrupt it whenever you like.
 - Use the earpiece, the speaker or headphones.
 - A fast model keeps the conversation going and hands tasks over to your agent. You can also talk directly to your agent, with nothing in between.
 - Software noise cancellation for when the TV is on.
-- Your agent can call you too.
+- **Your agent can call you too**, for example when it finishes a long task. Your phone rings like in a phone call, and you hear why it is calling as soon as you answer. With plugin 1.3.0, your agent also knows if you answered, declined or did not pick up, so it can write to you instead.
+- **You decide when it may ring.** At night, from 23:00 to 8:00, only urgent calls ring. At any time, it rings three times in one hour at most. Change both in **Settings > When your agent calls you**.
 
 ### You choose each step of a call
 

@@ -49,6 +49,11 @@ class CallBranchTest {
     private fun wrote(run: String, text: String) = line.event("session.message", JSONObject().put("sessionKey", key).put("runId", run).put("message", JSONObject().put("role", "assistant").put("content", text)))
     private fun started(run: String) = owner.last("chat.send").cb(JSONObject().put("runId", run).put("status", "started"), null)
 
+    @Test fun `si contestas a tu agente, la rama pide lo que apuntó para esa llamada`() {
+        plugin("<call_notes note=\"x\">La copia ocupa 12 GB.</call_notes>\n\n"); line.begin("c-1"); line.ready {}; assertEquals("c-1", owner.last("clawcharm.call").params.getString("answers"))
+        line.say("¿cuánto ocupa?", "", null); assertTrue(owner.last("chat.send").params.getString("message").startsWith("<call_notes note=\"x\">La copia ocupa 12 GB."))
+        line.begin(); line.ready {}; assertFalse(owner.last("clawcharm.call").params.has("answers"))
+    }
     @Test fun `la llamada se abre como una rama del chat y habla en ella`() {
         plugin(); call(); assertEquals(1, ready); assertFalse(line.shared)
         val p = owner.last("sessions.create").params; assertEquals(chat, p.getString("parentSessionKey")); assertTrue(p.getBoolean("fork")); assertTrue(Channel.isCall(key)); assertFalse(Channel.owns(key))

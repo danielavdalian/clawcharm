@@ -3,8 +3,11 @@ import { runDetachedWebhookWork } from 'openclaw/plugin-sdk/webhook-request-guar
 import { ACC, ID, OWNER, no } from './access.js'
 import { MAX_FILE } from './uploads.js'
 
-/** [tell]: cuenta a la app lo que OpenClaw no reparte por este canal. [news]: las notas de llamadas que el agente aún no ha leído. */
-export function createTurn({ api, runtime, tell, news }) {
+/**
+ * [tell]: cuenta a la app lo que OpenClaw no reparte por este canal. [news]: las notas de llamadas que el agente aún no ha leído.
+ * [free]: hace algo en nombre del canal, fuera de la petición del móvil.
+ */
+export function createTurn({ api, runtime, tell, news, free }) {
   /**
    * Devuelve cuando el agente ha empezado, o cuando el mensaje ha quedado en cola: { ok, runId, sessionKey }. Si OpenClaw lo rechaza, no ha llegado.
    * [role]: lo que puede hacer quien escribe. Solo el dueño puede mandar órdenes con «/».
@@ -35,12 +38,16 @@ export function createTurn({ api, runtime, tell, news }) {
     })
     return new Promise(done => {
       const ack = { ok: true, runId: id, sessionKey }; let ran = false
+      // Un turno tuyo sigue aunque la petición acabe o cierres la app, como en cualquier otro canal: dentro de ella, OpenClaw le niega al agente sus herramientas del Gateway. El de la conexión sin huella se queda dentro.
+      const run = role === OWNER ? free : f => f()
+      // Y espera a que acabe el tuyo: si se metiera en él, usaría tus herramientas.
+      const queue = role === OWNER ? queueMode : 'followup'
       // Sigue después de contestar, con su propia reserva: sin ella, OpenClaw da el trabajo por acabado y lo corta.
-      runDetachedWebhookWork(() => inbound.dispatch({
+      run(() => runDetachedWebhookWork(() => inbound.dispatch({
         cfg, channel: ID, accountId: ACC, route: { agentId, sessionKey }, ctxPayload, messageId: id,
         delivery: { deliver: async (p, info) => { await tell({ runId: id, sessionKey, payload: p, ran, said: slash ? text.trim() : '', last: (info?.kind ?? 'final') === 'final' }); return { visibleReplySent: true } } },
-        replyOptions: { runId: id, onPreparedAgentRunStart: () => { ran = true; notes?.read().catch(() => {}); done(ack) }, ...(thinking ? { thinkingLevelOverride: thinking } : {}), ...(queueMode ? { queueModeOverride: queueMode } : {}) },
-      })).then(() => { if (!ran) tell({ runId: id, sessionKey, settled: true }); done(ack) })
+        replyOptions: { runId: id, onPreparedAgentRunStart: () => { ran = true; notes?.read().catch(() => {}); done(ack) }, ...(thinking ? { thinkingLevelOverride: thinking } : {}), ...(queue ? { queueModeOverride: queue } : {}) },
+      }))).then(() => { if (!ran) tell({ runId: id, sessionKey, settled: true }); done(ack) })
         .catch(e => { api.logger.error(`clawcharm: ${String(e?.message ?? e).split('\n')[0]}`); if (ran) tell({ runId: id, sessionKey, settled: true }); done(no('UNAVAILABLE', 'OpenClaw could not start this message')) })
     })
   }

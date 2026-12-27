@@ -34,6 +34,8 @@ import app.clawcharm.lock.LockSettings
 import app.clawcharm.notices.AgentRequests
 import app.clawcharm.notices.Notif
 import app.clawcharm.notices.Widgets
+import app.clawcharm.notices.domain.AgentRing
+import app.clawcharm.notices.domain.CallRules
 import app.clawcharm.notices.domain.MessageNotice
 import app.clawcharm.pairing.Pairing
 import app.clawcharm.pets.adapters.PetService
@@ -131,7 +133,7 @@ val callEngine: CallEngine by lazy {
 }
 val calls: Calls by lazy {
     Calls(callEngine, fastVoice, timer, recent = { conversation.recent(4).map { Line(if (it.mine) Line.YOU else Line.AGENT, it.text.take(280)) } },
-        before = { callBranch.begin(); Notif.cancelMissed(app); if (BuildConfig.PRUEBA) TestBench.init(app) },
+        before = { callBranch.begin(agentRing.taken()); Notif.cancelMissed(app); if (BuildConfig.PRUEBA) TestBench.init(app) },
         link = { OpenClaw.tidy() }, began = { voiceDesk.refresh { conversation.loadSession() } },
         hung = callBranch::hang,
         ended = { why -> Lock.touch(); OpenClaw.tidy(); conversation.follow(); if (why != null) Notif.info(app, tr("La llamada se ha cortado"), why) },
@@ -148,7 +150,9 @@ private val watcher = object : AgentWatcher {
     override fun heard(run: String, text: String, done: Boolean) { if (callBranch.shared) inCall.heard(run, text, done) }
     override fun failed(why: String, mine: Boolean) { if (callBranch.shared) inCall.failed(why, mine) }
 }
-private val requests by lazy { AgentRequests(app, petRoster, { calls.on }, conversation::rang) }
+val callRules by lazy { CallRules(store) }
+val agentRing by lazy { AgentRing(timer) { Gw.awake(app, it) } }
+private val requests by lazy { AgentRequests(app, petRoster, callRules, agentRing, { calls.on }, conversation::rang) }
 
 // ---- Arranque ----
 /** Lo que hace falta antes de enseñar nada. */

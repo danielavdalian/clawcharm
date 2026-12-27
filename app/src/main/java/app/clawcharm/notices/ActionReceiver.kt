@@ -3,8 +3,10 @@ package app.clawcharm.notices
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import app.clawcharm.agentRing
 import app.clawcharm.calls
 import app.clawcharm.linkSettings
+import app.clawcharm.notices.domain.AgentRing
 import app.clawcharm.petLook
 import app.clawcharm.pets.adapters.PetService
 import app.clawcharm.shared.Changes
@@ -17,8 +19,8 @@ class ActionReceiver : BroadcastReceiver() {
         when (i.action) {
             "hide" -> { petLook.setShown(false); PetService.sync(c); Changes.tell() }
             "hangup" -> calls.end()
-            "decline" -> Notif.stopRing(c)
-            "ringend" -> Notif.stopRing(c, unanswered = true)
+            "decline" -> { agentRing.over(AgentRing.DECLINED); Notif.stopRing(c) }
+            "ringend" -> { agentRing.over(AgentRing.NO_ANSWER); Notif.stopRing(c, unanswered = true) }
             "poke" -> { Gw.awake(c, 12_000); OpenClaw.poke(); PetService.sync(c) }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> if (petLook.shown() || linkSettings.alerts()) PetService.sync(c)
         }

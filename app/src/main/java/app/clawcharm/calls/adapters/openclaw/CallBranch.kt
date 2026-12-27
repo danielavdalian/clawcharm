@@ -44,8 +44,11 @@ class CallBranch(
     /** Se habla en el chat, así que a la llamada le interesa lo que pase en él. */
     val shared get() = step == Step.DONE && key == null
 
+    /** La llamada de tu agente que has contestado: con su nombre se recupera lo que apuntó para ella. Vacío si llamas tú. */
+    private var answers = ""
+
     /** Empieza una llamada. */
-    fun begin() { attempt++; step = Step.NEW; key = null; spoken = false; notes = ""; clear() }
+    fun begin(answers: String = "") { attempt++; step = Step.NEW; key = null; spoken = false; notes = ""; this.answers = answers; clear() }
     private fun clear() { waiting.clear(); pending.clear(); mine.clear(); seen.clear(); texts.clear(); written.clear(); own = null; mood = Mood.IDLE }
 
     override fun ready(then: () -> Unit) { var left = 2; fun one() { if (--left == 0) then() }; same.ready(::one); open(::one) }
@@ -66,7 +69,7 @@ class CallBranch(
         owner.request("sessions.create", JSONObject().put("key", k).put("agentId", chat.agentInKey).put("parentSessionKey", chat.key).put("fork", true).put("forkFrom", "last-completed")
             .put("label", tr("Llamada %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date())))) { r, e ->
             if (r == null) return@request failed(e)
-            owner.request(PREPARE, JSONObject().put("sessionKey", k)) { x, f -> if (x == null) { drop(k); failed(f) } else { if (n == attempt) notes = x.optString("notes"); over(k) } }
+            owner.request(PREPARE, JSONObject().put("sessionKey", k).apply { if (answers.isNotEmpty()) put("answers", answers) }) { x, f -> if (x == null) { drop(k); failed(f) } else { if (n == attempt) notes = x.optString("notes"); over(k) } }
         }
     }
     /** Una rama en la que no se ha dicho nada. */

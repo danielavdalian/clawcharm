@@ -17,6 +17,7 @@ import { createOnce } from './src/once.js'
 import { MAX_FILE } from './src/files.js'
 import { createOutbox, reading } from './src/outbox.js'
 import { createPress } from './src/press.js'
+import { GUIDE, TOOL, createRinging, createTool } from './src/ringing.js'
 import { createSources, isCopy } from './src/sources.js'
 import { createTurn } from './src/turn.js'
 import { MAX_ALL, MAX_COUNT, MAX_FILE as MAX_UP, createUploads, readFiles } from './src/uploads.js'
@@ -108,10 +109,17 @@ export default defineChannelPluginEntry({
       const { message } = await outbox.add({ sessionKey, runId, page: { title, html } })
       announce(runId ? message : { ...message, agentId, own: true }); if (!runId) ring(brief(message), sessionKey); return message.id
     }
+    /** Tu agente te llama. Suena en los móviles apuntados que tengan abierta la conexión de avisos, con la app abierta o cerrada. */
+    const ringing = createRinging({
+      phones: async () => { const l = phones(cfg()).filter(can); return l.length ? (await own(() => api.runtime.nodes.list({ connected: true }))).nodes.filter(n => n.connected !== false && l.includes(n.nodeId)).map(n => n.nodeId) : [] },
+      invoke: async p => { const r = await own(() => api.runtime.nodes.invoke(p)); return r?.payload ?? JSON.parse(r?.payloadJSON ?? '{}') },
+      log: t => api.logger.info(`clawcharm: call: ${t}`),
+    })
+    api.registerTool(createTool(ringing), { name: TOOL, promptGuidance: GUIDE, workspaceAccess: false })
     api.registerWidgetPresenter?.(createPresenter({ cfg, agentIn, show }))
 
     // ---- Desde la app ----
-    const turn = createTurn({ api, runtime: () => runtime, tell, news }), uploads = createUploads()
+    const turn = createTurn({ api, runtime: () => runtime, tell, news, free: f => own(f) }), uploads = createUploads()
     /** Registra un método. [f] recibe quién llama, según el Gateway, y devuelve { ok, ... } o un rechazo. */
     const method = (name, scope, f) => api.registerGatewayMethod(`${ID}.${name}`, async ({ client, params, respond, context }) => {
       gate = context; const device = deviceOf(client); let r
@@ -124,7 +132,7 @@ export default defineChannelPluginEntry({
     const key = v => typeof v === 'string' && /^[\w-]{8,80}$/.test(v) ? v : null
     const denied = no('FORBIDDEN', 'This device is not in channels.clawcharm.allowFrom')
 
-    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, uploads: { files: MAX_COUNT, file: MAX_UP, all: MAX_ALL }, summary: role ? await summaries.lookup(device) ?? '' : '' }))
+    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, tool: TOOL, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, uploads: { files: MAX_COUNT, file: MAX_UP, all: MAX_ALL }, summary: role ? await summaries.lookup(device) ?? '' : '' }))
 
     // Alta y baja: solo la conexión de propietario, que ya aprobaste en tu equipo y va tras tu huella.
     method('enrol', 'operator.admin', async ({ device, p }) => {
@@ -165,7 +173,10 @@ export default defineChannelPluginEntry({
       })
     })
     // La app abre la rama con la conexión de propietario y aquí se termina de preparar. Al colgar, el agente resume y el chat recibe la nota, aunque ya hayas cerrado la app.
-    method('call', 'operator.write', async ({ role, p }) => role === OWNER ? calls.begin({ sessionKey: p.sessionKey }) : denied)
+    method('call', 'operator.write', async ({ role, p }) => {
+      if (role !== OWNER) return denied
+      const r = await calls.begin({ sessionKey: p.sessionKey }); return r.ok ? { ...r, notes: r.notes + ringing.notes(p.answers) } : r
+    })
     method('hang', 'operator.write', async ({ device, role, p }) => {
       if (role !== OWNER) return denied
       const id = key(p.idempotencyKey); if (!id) return no('INVALID_REQUEST', 'idempotencyKey is required')

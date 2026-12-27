@@ -57,6 +57,12 @@ class CallEngineTest {
     @Test fun `si no llega a contestar, el tono acaba con la llamada`() { val b = CallBench(online = false); b.wait(26_000); assertNotNull(b.ended); assertNull(b.tone) }
     @Test fun `si su voz no llega, el tono no se queda sonando`() { val b = CallBench(patient = false, settings = arrayOf("greet" to "")); b.mute = true; b.wait(7000); assertEquals(Tone.RING, b.tone); b.wait(1500); assertNull(b.tone); assertFalse(b.call.ringing) }
     @Test fun `sin saludo, deja de dar tono en cuanto te oye`() { val b = CallBench(patient = false); assertNull(b.tone); assertTrue(b.call.ready); b.wait(2000); assertTrue(b.sounded.isEmpty()); b.say("Hola, buenas tardes."); assertFalse("diciendo" in b.agent.orders[0].hint) }
+    @Test fun `si contestas y cuelgas sin decir nada, no hay nada que resumir`() {
+        val b = CallBench(light = true, reason = "Ha llegado tu paquete."); b.wait(4000); assertEquals("", b.fast.untold())
+        b.quick = { "De nada." }; b.say("Vale, gracias."); b.wait(3000); assertTrue("Ha llegado tu paquete" in b.fast.untold() && "Vale, gracias" in b.fast.untold())
+        // Si se lo dices a tu agente, el motivo de la llamada sigue siendo cosa del resumen.
+        val c = CallBench(reason = "Ha llegado tu paquete."); c.wait(4000); c.say("Recógelo."); c.wait(3000); assertTrue("Ha llegado tu paquete" in c.fast.untold())
+    }
     @Test fun `si te ha llamado ella, no da tono ni saluda`() { val b = CallBench(reason = "Ha llegado tu paquete.", patient = false, settings = arrayOf("greet" to "")); assertNull(b.tone); b.wait(4000); assertEquals(listOf("Ha llegado tu paquete."), b.finished); assertTrue(b.tones.isEmpty())
         b.say("Vale, muchas gracias."); assertFalse("llamada nueva" in b.agent.orders[0].hint) }
     @Test fun `lo que se oye mientras da tono no cuenta`() { val b = CallBench(online = false, settings = arrayOf("greet" to "")); b.wait(1000, 6000); assertEquals(0f, b.engine.level); b.agent.connected = true; b.engine.linkChanged(); b.partial("Piiii"); b.wait(200, 6000); b.final("Piiii."); b.wait(5000); assertEquals(0, b.agent.orders.size) }

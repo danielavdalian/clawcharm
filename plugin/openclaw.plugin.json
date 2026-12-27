@@ -4,6 +4,8 @@
   "description": "Canal de la app Clawcharm: mensajes del dueño, respuestas y botones.",
   "activation": { "onStartup": true },
   "channels": ["clawcharm"],
+  "contracts": { "tools": ["clawcharm_call"] },
+  "toolMetadata": { "clawcharm_call": { "profiles": ["minimal", "coding", "messaging", "full"], "sideEffecting": true, "loading": "always" } },
   "configSchema": { "type": "object", "additionalProperties": false, "properties": {} },
   "channelConfigs": {
     "clawcharm": {

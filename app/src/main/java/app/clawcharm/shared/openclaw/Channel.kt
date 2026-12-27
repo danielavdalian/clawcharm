@@ -30,6 +30,8 @@ class Channel(
     var kept = ""; private set
     /** Lo que admite al adjuntar archivos, tal como lo cuenta, o null si es de antes de que pudiera. */
     var uploads: JSONObject? = null; private set
+    /** La herramienta con la que tu agente puede llamarte, o vacío si es de antes de que la hubiera. */
+    var caller = ""; private set
     /** Se está apuntando este móvil. */
     var busy = false; private set(v) { field = v; changed() }
 
@@ -56,7 +58,7 @@ class Channel(
         }
     }
     private fun seen(r: JSONObject, owner: Boolean) {
-        kept = r.optString("summary"); uploads = r.optJSONObject("uploads"); if (busy) return
+        kept = r.optString("summary"); uploads = r.optJSONObject("uploads"); caller = r.optString("tool"); if (busy) return
         if (!owner) { out = r.optString("role") != "summary"; state = if (on && !out) State.READY else State.OFFERED; return }
         if (!ready(r)) { state = State.OFFERED; return leave() }
         use(r); if (out || kept != text()) save { _, _ -> }

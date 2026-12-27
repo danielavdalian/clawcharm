@@ -8,6 +8,7 @@ import app.clawcharm.agents.domain.Models
 import app.clawcharm.agents.ui.AgentRows
 import app.clawcharm.agents.ui.NewAgent
 import app.clawcharm.appSettings
+import app.clawcharm.callRules
 import app.clawcharm.callSettings
 import app.clawcharm.calls
 import app.clawcharm.calls.domain.CallSettings
@@ -21,6 +22,7 @@ import app.clawcharm.linkSettings
 import app.clawcharm.models
 import app.clawcharm.notices.Notif
 import app.clawcharm.notices.Widgets
+import app.clawcharm.notices.domain.CallRules
 import app.clawcharm.petLook
 import app.clawcharm.petRoster
 import app.clawcharm.petSettings
@@ -84,7 +86,7 @@ class OwnWords(private val r: Rows, private val agents: AgentRows, private val c
         append("- ignore_background: true or false. Now: ${callSettings.hush()}. The app calls it software noise cancellation. In calls, ignores the TV, other voices and noise around: only a voice close to the phone is heard.\n")
         append("- earpiece: true or false. Now: ${callSettings.ear()}. true plays calls at the ear, false on the loudspeaker.\n- floating_pet: true or false. Now: ${petLook.shown()}. The pet over other apps.\n")
         append("- pet_size: whole number from ${PetLook.MIN} to ${PetLook.MAX}, in percent. Now: ${petLook.size()}. Size of the floating pet.\n- pet_name: free text of up to 24 characters. Now: ${JSONObject.quote(petRoster.name())}. The name of the pet in use.\n")
-        append("- can_call_me: true or false. Now: ${linkSettings.alerts()}. Whether the agent can notify and call this phone.\n- widget_text: true or false. Now: ${petLook.widgetText()}. Show the answer's text on the widget.\n")
+        append("- can_call_me: true or false. Now: ${linkSettings.alerts()}. Whether the agent can notify and call this phone.\n- quiet_hours: \"any\" if its calls may ring at any hour, or the hours when only urgent ones ring, as \"from-to\" with whole hours from 0 to 23. Now: \"${callRules.night() ?: "any"}\".\n- calls_per_hour: whole number from 0 to 20, where 0 is no limit. Now: ${callRules.hourly()}. How many times the agent may call in one hour.\n- widget_text: true or false. Now: ${petLook.widgetText()}. Show the answer's text on the widget.\n")
         append("- summary_request: free text. Now: ${JSONObject.quote(chatSettings.quick())}. What the Summary button asks the agent.\n")
         if (conversation.canPick) append("- new_agent: an object {\"name\": up to 30 characters, \"instructions\": 3 to 10 sentences in the person's language, addressed to the new agent, saying who it is, how it talks and what it does}. Only when they ask to create a new agent or assistant. Use what they said and do not invent duties. The person reviews it before it is created. Give no other key with it.\n")
         append("- for_agent: free text in the person's language. Only when the request is about the agent's own system (connect Telegram, email or a calendar, install a skill, add a voice service or a model, sound different or use another kind of voice...) and not about the keys above: a clear request the person could send to the agent. Never include passwords or keys.\n")
@@ -125,6 +127,8 @@ class OwnWords(private val r: Rows, private val agents: AgentRows, private val c
         (j.opt("pet_size") as? Number)?.toInt()?.takeIf { it in PetLook.MIN..PetLook.MAX && it != petLook.size() }?.let { l += Change("pet_size", tr("Tamaño de la mascota"), "$it %", "${petLook.size()} %") { petLook.setSize(it) } }
         str("pet_name")?.take(24)?.takeIf { it.isNotEmpty() && it != petRoster.name() }?.let { l += Change("pet_name", tr("Nombre de la mascota"), it, petRoster.name()) { petRoster.rename(petRoster.current(), it); Notif.channels(a); agents.offerName(petRoster.given(petRoster.current())) } }
         bool("can_call_me", tr("Mi agente puede avisarme y llamarme"), linkSettings.alerts()) { linkSettings.setAlerts(it); OpenClaw.tidy(); PetService.sync(a) }
+        str("quiet_hours")?.let { v -> val n = CallRules.read(v); if ((v == "any" || n != null) && n != callRules.night()) l += Change("quiet_hours", tr("Llamadas de noche"), set.nightName(n), set.nightName(callRules.night())) { callRules.setNight(n) } }
+        (j.opt("calls_per_hour") as? Number)?.toInt()?.takeIf { it in 0..20 && it != callRules.hourly() }?.let { l += Change("calls_per_hour", tr("Llamadas en una hora"), set.hourlyName(it), set.hourlyName(callRules.hourly())) { callRules.setHourly(it) } }
         bool("widget_text", tr("Texto de la respuesta en el widget"), petLook.widgetText()) { petLook.setWidgetText(it); Widgets.refresh(a) }
         str("summary_request")?.takeIf { it.isNotEmpty() && it != chatSettings.quick() }?.let { l += Change("summary_request", tr("Lo que pide el botón Resumen"), it.take(400), chatSettings.quick()) { chatSettings.setQuick(it.take(400)) } }
         val task = str("for_agent").orEmpty()

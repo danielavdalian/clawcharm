@@ -51,7 +51,7 @@ class FastVoice(
 
     /** [recent]: lo último que hablaste con tu agente, para no empezar de cero. Él ya lo sabe. */
     fun start(reason: String?, recent: List<Line>) {
-        question++; call++; talk.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false
+        question++; call++; talk.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false; heard = false
         using = model?.takeIf { it == settings.lightOk() }
         recent.forEach { add(it.who, it.text) }; told = talk.size
         if (!reason.isNullOrBlank()) add(Line.AGENT, reason)
@@ -111,7 +111,7 @@ class FastVoice(
     /** Lo que ha dicho tu agente en la llamada, para poder seguir la conversación. */
     fun agentSaid(t: String) { if (active && t.isNotBlank()) { caughtUp(); add(Line.AGENT, t.take(600)); told = talk.size } }
     /** Lo que le has dicho directamente a él. */
-    fun toAgent(t: String) { if (active) { caughtUp(); add(Line.YOU, t); told = talk.size } }
+    fun toAgent(t: String) { if (active) { heard = true; caughtUp(); add(Line.YOU, t); told = talk.size } }
     fun cancel() { question++; busy = false; open.clear() }
     /**
      * El modelo ya está contestando, aunque el texto llegue al final. Un rato por minuto OpenClaw entrega con unos segundos de retraso:
@@ -122,6 +122,7 @@ class FastVoice(
 
     /** Contesta con una frase, o con null si le toca a tu agente. [words]: todo lo que has dicho desde la última respuesta. */
     fun ask(t: String, reply: (text: String?, words: String) -> Unit) {
+        heard = true
         // Si solo faltaba el final de la frase, llega entera otra vez.
         val last = open.lastOrNull()
         if (last != null && Words.starts(Words.split(t), Words.split(last)) && talk.lastOrNull()?.who == Line.YOU) { open[open.size - 1] = t; talk.last().text = t }
@@ -148,8 +149,10 @@ class FastVoice(
         val l = talk.drop(told).filter { it.text !in words }; caughtUp(kept = talk.size - told); missed += l.dropLast(6)
         return written(l.takeLast(6))
     }
-    /** Todo lo de esta llamada que tu agente no ha oído, para que entre en el resumen. */
-    fun untold() = written(missed + talk.drop(told))
+    /** Has dicho algo en esta llamada. */
+    private var heard = false
+    /** Todo lo de esta llamada que tu agente no ha oído, para que entre en el resumen. Si solo ha hablado ella, como al decirte por qué llama, no hay nada que resumir. */
+    fun untold() = if (heard) written(missed + talk.drop(told)) else ""
     private fun written(l: List<Line>): String {
         val (me, you) = if (Language.talk == "es") "Yo: " to "Tú: " else "Me: " to "You: "
         return l.joinToString(" ") { (if (it.who == Line.YOU) me else you) + it.text.take(200) }.replace('[', '(').replace(']', ')')

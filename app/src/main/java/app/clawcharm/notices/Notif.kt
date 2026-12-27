@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
 import app.clawcharm.MainActivity
 import app.clawcharm.R
 import app.clawcharm.calls
@@ -33,6 +34,9 @@ object Notif {
     private const val MESSAGE = 4
     private var infoId = 100
     var ringReason: String? = null; private set
+    private var ringAt = 0L
+    /** Está sonando. Si Android no llegó a enseñar el aviso, tampoco cuenta cuándo se va: por eso caduca. */
+    val ringing get() = ringReason != null && SystemClock.elapsedRealtime() - ringAt < RING_MS + 3000
     var onRingEnd: (() -> Unit)? = null
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     private fun nm(c: Context) = c.getSystemService(NotificationManager::class.java)
@@ -51,6 +55,7 @@ object Notif {
     }
 
     fun allowed(c: Context) = nm(c).areNotificationsEnabled()
+    fun canRing(c: Context) = nm(c).getNotificationChannel("ring")?.importance != NotificationManager.IMPORTANCE_NONE
 
     fun info(c: Context, title: String, body: String, id: Int = ++infoId) {
         nm(c).notify(id, Notification.Builder(c, "info").setSmallIcon(R.drawable.ic_stat).setColor(c.getColor(R.color.coral))
@@ -70,8 +75,7 @@ object Notif {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden).build())
     }
     fun cancelMessage(c: Context, from: String) = nm(c).cancel(from, MESSAGE)
-    private fun missed(c: Context) { ringReason?.let { info(c, tr("Llamada perdida"), it.ifBlank { tr("Tu agente quería hablar contigo.") }, MISSED) }
-    }
+    fun missed(c: Context, reason: String) = info(c, tr("Llamada perdida"), reason.ifBlank { tr("Tu agente quería hablar contigo.") }, MISSED)
 
     fun ongoing(c: Context): Notification {
         val inCall = calls.on; val pet = petLook.shown(); val off = Presence.mood == Mood.OFF
@@ -87,7 +91,7 @@ object Notif {
     }
 
     fun ring(c: Context, reason: String) {
-        ringReason = reason
+        ringReason = reason; ringAt = SystemClock.elapsedRealtime()
         val answer = activity(c, CallActivity.answer(c), 12); val full = activity(c, CallActivity.ring(c), 13); val no = action(c, "decline")
         val b = Notification.Builder(c, "ring").setSmallIcon(R.drawable.ic_stat).setColor(c.getColor(R.color.coral))
             .setContentTitle(petRoster.name()).setContentText(tr("Te está llamando")).setCategory(Notification.CATEGORY_CALL)
@@ -103,7 +107,7 @@ object Notif {
         nm(c).notify(RING, b.build().apply { flags = flags or Notification.FLAG_INSISTENT })
     }
     fun stopRing(c: Context, end: Boolean = true, unanswered: Boolean = false) {
-        nm(c).cancel(RING); if (unanswered) missed(c); if (end) { ringReason = null; onRingEnd?.invoke() }
+        nm(c).cancel(RING); if (unanswered) ringReason?.let { missed(c, it) }; if (end) { ringReason = null; onRingEnd?.invoke() }
     }
     fun takeReason(): String? = ringReason.also { ringReason = null }
     fun locked(c: Context) = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked

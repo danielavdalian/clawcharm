@@ -9,7 +9,7 @@ It is optional. Without it, the app keeps working and writes as if it were the w
 
 ## Install
 
-You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later. Version 1.2.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
+You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later, and your agent needs 3.13.0 or later to know if you answered its call. Version 1.3.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
 
 1. Save a copy of your configuration. `openclaw config file` prints where it is.
 
@@ -125,6 +125,24 @@ The app starts each call as a branch of the chat, with OpenClaw's own `sessions.
 
 Only the connection with your fingerprint can prepare a call or hang up, and only for branches of this chat. The summary costs one more turn of your agent for each call.
 
+### Your agent calls you
+
+The plugin gives your agent a tool, `clawcharm_call`:
+
+| Parameter | What it is |
+|---|---|
+| `reason` | Why it is calling, in up to 120 characters. You hear it when you answer, and it can appear on the lock screen |
+| `details` | Optional. Its own notes for the call, which you do not see. The call starts from the chat as it was before that turn, so without them your agent would not know what it has just done |
+| `urgent` | Optional. Rings at night too |
+
+It waits until you answer, decline or do not pick up, and tells your agent which one it was. It also says so when no phone is connected, when it is night for you or when it has called too many times. Every attempt is in the OpenClaw log, without the reason.
+
+- **Who can use it.** Your agent when you write to it, on any channel where OpenClaw knows you as the owner. Also on its own, in a scheduled task, in its main conversation and in the ones of this app. Not when somebody else writes to it, not from a helper that it starts, and not from the connection without fingerprint.
+- **How it rings.** Through the phone's notice connection, which still accepts only `system.notify`. It works with the app closed, if **My agent can notify and call me** is on. Answering asks for your fingerprint, unless you turned that off.
+- **Night and limit.** The app decides, with the phone's own time zone, so they also apply to OpenClaw's `nodes` tool. You change them in the app.
+- If you have several phones, they all ring until you answer or decline on one.
+- If your agent only sees the tools in a list of yours (`tools.allow`), add `clawcharm_call` to it.
+
 ## What it changes in your configuration
 
 - `channels.clawcharm`: the two lists.
@@ -145,6 +163,8 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 - OpenClaw makes large photos smaller before it sends them. The chat shows that copy, and Download gets the original: the same bytes, with everything the camera saved, such as the place. The channel reads it with the agent's own permissions and keeps up to 250 MB of originals; then the oldest ones go. If it cannot tell which file a photo came from, or the original is over 25 MB, Download gets the copy and the app says so. For this you need Clawcharm 3.10.2.
 - What you say in a call goes through OpenClaw's own `chat.send`, not through this channel. A call does not start a new conversation after the time you chose.
 - An app older than 3.12.0 talks in the chat's own conversation, without a summary.
+- With an app older than 3.13.0, your agent only knows that the phone rings when it calls you, and nothing stops it at night.
+- While your agent works on something you asked for, the summary asked for without fingerprint waits for its turn.
 
 ## Tests
 

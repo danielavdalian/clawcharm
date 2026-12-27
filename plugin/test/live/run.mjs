@@ -166,7 +166,7 @@ await check('gráficos: llegan con su respuesta, la app los baja y el agente sol
   const all = JSON.stringify(request('manda GRAFICO').messages); assert.match(all, /This chat can show drawings/); assert.match(all, /show_widget, /)
   const d = me.owner.events.length, q = await send(me.owner, 'DESCRIBE'); assert.ok(await over(me.owner, q.payload.runId, d)); assert.match(textOf(lines().at(-1).messages.findLast(m => m.role === 'tool')), /inside the chat of the Clawcharm app[\s\S]*offline/)
   // En la web OpenClaw sigue como siempre: nuestras indicaciones no salen de aquí.
-  const m = me.owner.events.length, w = await me.owner.call('chat.send', { sessionKey: 'agent:main:main', message: 'hola OTRAWEB', idempotencyKey: uuid() }); assert.ok(await over(me.owner, w.payload.runId, m)); assert.doesNotMatch(JSON.stringify(request('hola OTRAWEB')), /This chat can show drawings|Clawcharm app/)
+  const m = me.owner.events.length, w = await me.owner.call('chat.send', { sessionKey: 'agent:main:main', message: 'hola OTRAWEB', idempotencyKey: uuid() }); assert.ok(await over(me.owner, w.payload.runId, m)); assert.doesNotMatch(JSON.stringify(request('hola OTRAWEB')), /This chat can show drawings|(chat of|Show it in) the Clawcharm app/)
 })
 await check('gráficos: el que necesita internet vuelve al agente con el motivo, y no llega a la app', async () => {
   const n = me.owner.events.length, r = await send(me.owner, 'manda DEFUERA'); assert.ok(await over(me.owner, r.payload.runId, n)); assert.ok(!me.owner.events.slice(n).some(x => x.event === 'plugin.clawcharm.message' && x.p.files))
@@ -226,6 +226,44 @@ await check('llamadas: van en su rama, y al colgar el chat y el agente reciben e
   const k = o.events.length; await say('el encargo TARDÍO'); assert.ok(await o.until(is, k), 'no llega lo que acaba tarde'); assert.equal(await notes(), 2)
   await over(o, (await send(o, 'después de COLGAR')).payload.runId); assert.match(textOf(request('después de COLGAR').messages.findLast(r => r.role === 'user')), /<call_notes [\s\S]*Llamada de 3:05[\s\S]*<\/call_notes>\s+después de COLGAR/)
   await over(o, (await send(o, 'y otra VEZ')).payload.runId); assert.ok(!textOf(request('y otra VEZ').messages.findLast(r => r.role === 'user')).includes('call_notes'))
+})
+/** El agente usa una herramienta. Devuelve lo que ella le contesta. */
+const usage = (tool, args, more = '') => `USA [${tool}] ${JSON.stringify(args)} ${more}${uuid()}`
+const answer = async (text, ms = 15000) => { const mark = text.slice(-36), end = Date.now() + ms; while (Date.now() < end) { const b = lines().findLast(b => b.messages?.some(m => m.role === 'user' && textOf(m).includes(mark))), m = b?.messages.slice(b.messages.findLastIndex(m => m.role === 'user' && textOf(m).includes(mark))).find(m => m.role === 'tool'); if (m) return textOf(m); await wait(60) } return null }
+/** El móvil contesta a lo que le piden: [f] recibe los parámetros y dice qué. */
+const rings = f => { const got = []; me.node.onEvent = async (e, p) => { if (e !== 'node.invoke.request') return; const a = JSON.parse(p.paramsJSON); got.push(a); const r = await f(a); if (r) me.node.call('node.invoke.result', { id: p.id, nodeId: p.nodeId, ...(r.error ? { ok: false, error: r.error } : { ok: true, payloadJSON: JSON.stringify({ ok: true, ...r }) }) }) }; return got }
+const settle = async (c, text) => { const n = c.events.length, r = await send(c, text); assert.ok(r.ok, JSON.stringify(r)); return { run: r.payload.runId, over: () => over(c, r.payload.runId, n) } }
+await check('herramientas del Gateway: desde el chat funcionan, también si cierras la app; la conexión sin huella sigue sin ellas', async () => {
+  const got = rings(() => ({ status: 'ringing' })), notify = more => usage('nodes', { action: 'notify', node: me.limited.ident.id, title: 'Aviso', body: 'hecho' }, more)
+  const a = notify(); await (await settle(me.owner, a)).over(); assert.match(await answer(a), /"ok": ?true/); assert.equal(got.length, 1)
+  for (const [tool, args] of [['cron', { action: 'list' }], ['sessions_list', {}]]) { const t = usage(tool, args); await (await settle(me.owner, t)).over(); const r = await answer(t); assert.ok(r && !/"status": ?"error"/.test(r), `${tool}: ${r}`) }
+  const b = notify('ESPERA [1500] '); await settle(me.owner, b); await wait(500); me.owner.close(); assert.match(await answer(b), /"ok": ?true/); assert.equal(got.length, 2); await me.owner.open(); await me.owner.call('sessions.messages.subscribe', { key: K() })   // Como la app al volver.
+})
+await check('sin huella: su turno no gana las herramientas del dueño, ni justo detrás de uno suyo', async () => {
+  const got = rings(() => ({ status: 'answered' }))
+  for (const near of [false, true]) for (const [tool, args] of [['nodes', { action: 'notify', node: me.limited.ident.id, title: 'Llamada', body: 'x' }], ['cron', { action: 'list' }], ['gateway', { action: 'config.get', path: 'channels' }], ['sessions_list', {}], ['clawcharm_call', { reason: 'Hola' }]]) {
+    const t = usage(tool, args); assert.ok((await me.owner.call('clawcharm.enrol', { companion: me.limited.ident.id, summary: t })).ok); if (near) await send(me.owner, 'LENTO un momento')
+    const n = me.limited.events.length, s = await me.limited.call('clawcharm.summary', { agentId: 'main', idempotencyKey: uuid() }); assert.ok(s.ok); const r = await answer(t, near ? 20000 : 6000); console.log(`         ${near ? 'detrás de uno suyo' : 'solo'}, ${tool} →`, r?.slice(0, 90) ?? 'no la tiene'); if (tool !== 'sessions_list') assert.doesNotMatch(r ?? '', /"ok": ?true|"jobs"|answered/, tool); await over(me.limited, s.payload.runId, n)
+  }
+  assert.equal(got.length, 0); assert.ok((await me.owner.call('clawcharm.enrol', { companion: me.limited.ident.id, summary: 'Hazme el RESUMEN de hoy' })).ok); await wait(600)
+})
+await check('te llama: el agente sabe si contestas, si rechazas o si el móvil no quiere sonar', async () => {
+  const call = async (args, reply, c = me.owner) => { const got = rings(reply), t = usage('clawcharm_call', args), s = await settle(c, t), r = await answer(t); await s.over(); return { r, got } }
+  for (const [status, want] of [['declined', /declined the call/], ['no-answer', /did not answer/], ['already-in-call', /another call/], ['ringing', /cannot tell you/]]) { const { r, got } = await call({ reason: '  He\n terminado ' }, async () => { await wait(300); return { status } }); assert.match(r, want); assert.equal(got[0].title, 'Llamada'); assert.equal(got[0].body, 'He terminado'); assert.equal(got[0].from, undefined); assert.equal(got[0].urgent, undefined) }
+  for (const code of ['QUIET_HOURS', 'CALL_LIMIT']) { const { r } = await call({ reason: 'Hola' }, () => ({ error: { code, message: 'not now.' } })); assert.match(r, new RegExp(`"${code}: not now`)); assert.match(r, /error/) }
+  assert.equal((await call({ reason: 'Hola', urgent: true }, () => ({ status: 'declined' }))).got[0].urgent, true)
+  const long = await call({ reason: 'x'.repeat(121) }, () => ({ status: 'answered' })); assert.match(long.r, /too long: 121 characters, and the limit is 120/); assert.equal(long.got.length, 0)
+  // Contestas mientras su turno sigue abierto: la rama es de antes, y lo que apuntó le llega con tu primera frase.
+  let id, notes, seen; const got = rings(async a => { id = a.call; const k = `agent:main:clawcharm:call:${uuid()}`; const f = await me.owner.call('sessions.create', { key: k, agentId: 'main', parentSessionKey: K(), fork: true, forkFrom: 'last-completed', label: 'Me llama ' + k.slice(-6) }); assert.ok(f.ok, JSON.stringify(f)); const b = await me.owner.call('clawcharm.call', { sessionKey: k, answers: id }); assert.ok(b.ok, JSON.stringify(b)); notes = b.payload.notes; seen = JSON.stringify(await history(me.owner, k)); return { status: 'answered' } })
+  const t = usage('clawcharm_call', { reason: 'Ya está la copia', details: 'La copia ocupa 12 GB.' }); const s = await settle(me.owner, t); assert.match(await answer(t), /They answered/); await s.over(); assert.equal(got.length, 1)
+  assert.match(notes, /Ya está la copia\n\nLa copia ocupa 12 GB\./); console.log('         la rama sabe del turno que llama:', seen.includes(t.slice(-36)))
+  const k2 = `agent:main:clawcharm:call:${uuid()}`; await me.owner.call('sessions.create', { key: k2, agentId: 'main', parentSessionKey: K(), fork: true, forkFrom: 'last-completed', label: 'Otra ' + k2.slice(-6) }); assert.doesNotMatch((await me.owner.call('clawcharm.call', { sessionKey: k2, answers: id })).payload.notes, /12 GB/, 'solo una vez')
+  // Desde una tarea programada no hay nadie que la haya pedido en ese momento, y también puede llamarte.
+  { const g = rings(() => ({ status: 'declined' })), m = usage('clawcharm_call', { reason: 'Son las ocho' }), j = await boss.call('cron.add', { name: 'llamar', agentId: 'main', enabled: true, schedule: { kind: 'at', at: new Date(Date.now() + 1500).toISOString() }, sessionTarget: 'isolated', wakeMode: 'now', payload: { kind: 'agentTurn', message: m }, delivery: { mode: 'none' } }); assert.ok(j.ok, JSON.stringify(j)); assert.match(await answer(m, 25000) ?? 'nada', /declined the call/); assert.equal(g.length, 1) }
+  // Si paras su respuesta mientras suena, el móvil se entera: OpenClaw no le cuenta a un móvil que ya no se le espera.
+  { const g = rings(x => x.over ? { status: 'over' } : null), n = async k => { for (let i = 0; i < 200 && g.length < k; i++) await wait(50); assert.ok(g.length >= k, `${g.length} de ${k}`) }
+    const s = await settle(me.owner, usage('clawcharm_call', { reason: 'Esto lo paras' })); await n(1); assert.ok((await me.owner.call('chat.abort', { sessionKey: K() })).ok); await n(2); await s.over(); assert.equal(g[1].over, g[0].call); assert.equal(g.length, 2) }
+  me.node.close(); await wait(300); const off = await call({ reason: 'Hola' }, () => null); assert.match(off.r, /No phone is connected/); await me.node.open()
 })
 await check('app cerrada: el aviso llega por system.notify y el mensaje queda en la conversación', async () => {
   const w = async word => { const r = await me.owner.call('chat.send', { sessionKey: 'agent:main:main', message: word, idempotencyKey: uuid() }); assert.ok(r.ok) }

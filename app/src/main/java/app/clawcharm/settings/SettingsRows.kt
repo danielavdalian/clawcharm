@@ -7,6 +7,7 @@ import app.clawcharm.R
 import app.clawcharm.agentNotes
 import app.clawcharm.agents.ui.AgentRows
 import app.clawcharm.appSettings
+import app.clawcharm.callRules
 import app.clawcharm.calls.ui.CallRows
 import app.clawcharm.calls.ui.VoiceRows
 import app.clawcharm.channel
@@ -18,6 +19,7 @@ import app.clawcharm.lock.Gate
 import app.clawcharm.lock.LockRows
 import app.clawcharm.lockSettings
 import app.clawcharm.notices.Widgets
+import app.clawcharm.notices.domain.CallRules
 import app.clawcharm.petLook
 import app.clawcharm.petSettings
 import app.clawcharm.pets.adapters.PetService
@@ -88,6 +90,12 @@ class SettingsRows(private val a: MainActivity) {
     /** Encenderlo destapa lo que guarda la huella, así que la pide. Si el chat no la pide, el texto ya se ve y la fila sobra. */
     fun noticeText() = r.onlyIf({ lockSettings.chatAsks() }, r.switch(tr("Mostrar el mensaje en los avisos"), tr("Se podrá leer sin poner la huella y, según tu móvil, también con la pantalla bloqueada."), R.drawable.i_chat, { lockSettings.noticeText() }) { on ->
         if (!on) lockSettings.setNoticeText(false) else Gate.open(a, tr("Mostrar el mensaje en los avisos"), ok = { lockSettings.setNoticeText(true); r.refresh() }, no = {}) })
+
+    /** Cuándo puede sonar una llamada suya. */
+    fun nights() = r.onlyIf({ linkSettings.alerts() }, r.line(tr("Llamadas de noche"), { nightName(callRules.night()) }, R.drawable.i_call) { r.pick(tr("Llamadas de noche"), CallRules.NIGHTS, callRules.night(), ::nightName) { callRules.setNight(it); r.refresh() } })
+    fun hourly() = r.onlyIf({ linkSettings.alerts() }, r.line(tr("Llamadas en una hora"), { hourlyName(callRules.hourly()) }, R.drawable.i_call) { r.pick(tr("Llamadas en una hora"), CallRules.LIMITS, callRules.hourly(), ::hourlyName) { callRules.setHourly(it); r.refresh() } })
+    fun nightName(n: CallRules.Night?) = if (n == null) tr("Suena a cualquier hora") else tr("De %s a %s solo suena lo urgente", "${n.from}:00", "${n.to}:00")
+    fun hourlyName(n: Int) = when (n) { 0 -> tr("Sin límite"); 1 -> tr("Una como mucho"); else -> tr("%s como mucho", n) }
 
     fun widgetRows(): Array<View> = arrayOf(
         r.switch(tr("Mostrar el texto de la respuesta en el widget"), icon = R.drawable.i_chat, now = { petLook.widgetText() }) { petLook.setWidgetText(it); Widgets.refresh(a) },

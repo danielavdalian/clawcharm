@@ -19,10 +19,12 @@ import app.clawcharm.Screens
 import app.clawcharm.appSettings
 import app.clawcharm.callEngine
 import app.clawcharm.callSettings
+import app.clawcharm.agentRing
 import app.clawcharm.calls
 import app.clawcharm.lock.Gate
 import app.clawcharm.lock.Sit
 import app.clawcharm.notices.Notif
+import app.clawcharm.notices.domain.AgentRing
 import app.clawcharm.petRoster
 import app.clawcharm.pets.adapters.Art
 import app.clawcharm.pets.adapters.PetService
@@ -113,7 +115,7 @@ class CallActivity : Activity() {
     private fun handle(i: Intent) {
         shown = ""
         val mode = i.getStringExtra("mode")
-        if (calls.on) { ringing = false; Notif.stopRing(this); return }
+        if (calls.on) { ringing = false; agentRing.over(AgentRing.IN_CALL); Notif.stopRing(this); return }
         when (mode) {
             "ring" -> { ringing = true; setShowWhenLocked(true); setTurnScreenOn(true); Notif.onRingEnd = onRing; render() }
             "answer" -> { ringing = true; setShowWhenLocked(true); render(); answer() }
@@ -122,7 +124,9 @@ class CallActivity : Activity() {
         }
     }
 
-    private fun answer() { reason = Notif.takeReason() ?: reason ?: ""; Notif.stopRing(this, false); ask(tr("Contestar"), Sit.ANSWER) { finish() } }
+    private fun answer() { reason = Notif.takeReason() ?: reason ?: ""; Notif.stopRing(this, false); agentRing.picking(); ask(tr("Contestar"), Sit.ANSWER) { unanswered(); finish() } }
+    /** Has querido contestar, pero la llamada no ha empezado: el motivo se queda en un aviso. */
+    private fun unanswered() { if (!ringing) return; agentRing.over(AgentRing.FAILED); Notif.missed(this, reason.orEmpty()) }
     private fun ask(title: String, sit: Sit, no: () -> Unit) {
         if (asking) return
         asking = true
@@ -135,10 +139,10 @@ class CallActivity : Activity() {
     }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { asking = false; go() }
     private fun go() {
+        val e = OpenClaw.unlock(); if (e != null) unanswered()
         ringing = false; shown = ""
-        val e = OpenClaw.unlock()
         if (e != null) { android.widget.Toast.makeText(this, e, android.widget.Toast.LENGTH_LONG).show(); finish(); return }
-        calls.start(reason); reason = null; PetService.sync(this); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); render()
+        agentRing.answered(); calls.start(reason); reason = null; PetService.sync(this); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); render()
         // Si la huella se quedó a medias en otra pantalla, la llamada tiene que verse igualmente.
         h.postDelayed({ if (!front && !isFinishing && calls.on) startActivity(resume(this)) }, 500)
     }
@@ -151,7 +155,7 @@ class CallActivity : Activity() {
     override fun onDestroy() { if (Notif.onRingEnd === onRing) Notif.onRingEnd = null; super.onDestroy() }
     @Deprecated("Atrás minimiza")
     override fun onBackPressed() = leave()
-    private fun leave() { if (ringing) Notif.stopRing(this); finish() }
+    private fun leave() { if (ringing) { agentRing.over(AgentRing.DECLINED); Notif.stopRing(this) }; finish() }
 
     private fun render() {
         val c = calls.now

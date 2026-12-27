@@ -21,9 +21,11 @@ http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end',
   r.setHeader('content-type', 'text/event-stream'); const s = o => r.write('data: ' + JSON.stringify({ id, object: 'chat.completion.chunk', model: 'loro', ...o }) + '\n\n'), usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
   const word = Object.keys(TOOLS).find(k => said.includes(k)), used = turn.some(m => m.role === 'tool')
   if (word && !used) { s({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + Date.now(), type: 'function', function: { name: 'message', arguments: JSON.stringify({ action: 'send', channel: 'clawcharm', target: 'owner', ...TOOLS[word] }) } }] }, finish_reason: null }] }); s({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }); return r.end('data: [DONE]\n\n') }
+  // USA [herramienta] {argumentos}: esa misma. ESPERA [ms] la retrasa.
+  const use = /USA \[(\w+)\] (\{.*\})/.exec(said), slow = Number(/ESPERA \[(\d+)\]/.exec(said)?.[1] ?? 0)
   const draw = Object.keys(DRAWS).find(k => said.includes(k))
-  const call = draw ? { name: 'show_widget', arguments: JSON.stringify(DRAWS[draw](said)) } : said.includes('DESCRIBE') ? { name: 'tool_describe', arguments: '{"id":"show_widget"}' } : null
-  if (call && !used) { s({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + Date.now(), type: 'function', function: call }] }, finish_reason: null }] }); s({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }); return r.end('data: [DONE]\n\n') }
+  const call = draw ? { name: 'show_widget', arguments: JSON.stringify(DRAWS[draw](said)) } : said.includes('DESCRIBE') ? { name: 'tool_describe', arguments: '{"id":"show_widget"}' } : use ? { name: use[1], arguments: use[2] } : null
+  if (call && !used) { await wait(slow); s({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + Date.now(), type: 'function', function: call }] }, finish_reason: null }] }); s({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }); return r.end('data: [DONE]\n\n') }
   const parts = said.includes('INCRUSTA') ? ['Aquí va\n', ...(/INCRUSTA \[(.+?)\]/.exec(said)?.[1].split('|') ?? [`${files}/foto.png`]).map(f => `MEDIA:${f}\n`)] : used ? ['Hecho.'] : ['Uno ', 'dos ', 'tres ', 'cuatro ', 'fin.']
   for (const p of parts) { s({ choices: [{ index: 0, delta: { role: 'assistant', content: p }, finish_reason: null }] }); await wait(said.includes('LENTO') ? 1200 : 60) }
   s({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage }); r.end('data: [DONE]\n\n') }) }).listen(Number(port), '127.0.0.1')

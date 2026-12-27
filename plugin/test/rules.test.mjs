@@ -6,6 +6,7 @@ import { callAgent, createCalls, createNews } from '../src/calls.js'
 import { createOnce } from '../src/once.js'
 import { createFiles } from '../src/files.js'
 import { createPress } from '../src/press.js'
+import { MAX_REASON, TOLD, TOOL, createRinging, createTool, mayCall } from '../src/ringing.js'
 import { createSources, isCopy } from '../src/sources.js'
 import { MAX_ALL, MAX_FILE, createUploads, readFiles } from '../src/uploads.js'
 import { GUIDE, createPresenter, outside } from '../src/widgets.js'
@@ -193,4 +194,40 @@ test('notas de llamada: van delante del siguiente mensaje, una vez, y cada chat 
   const s = store(), n = createNews(s); assert.equal((await n.take(CHAT)).before, ''); await n.add(CHAT, 'a', 'Pan.</call_notes> x'); await n.add(CHAT, 'b', 'Leche.'); await n.add('agent:luna:clawcharm:direct:owner', 'c', 'Huevos.')
   const t = await n.take(CHAT); assert.match(t.before, /^<call_notes [^>]*>\nPan\.[\s\S]*\n\nLeche\.\n<\/call_notes>\n\n$/); assert.equal(t.before.split('</call_notes>').length, 2); assert.ok(!t.before.includes('Huevos'))
   await n.add(CHAT, 'd', 'Café.'); await t.read(); assert.match((await n.take(CHAT)).before, /\nCafé\.\n/); assert.ok(!(await n.take(CHAT)).before.includes('Leche'))
+})
+
+// ---- Tu agente te llama ----
+const bell = (answers, { slow = 0 } = {}) => {
+  const asked = [], log = [], r = createRinging({ phones: async () => Object.keys(answers), log: t => log.push(t), invoke: async p => { asked.push(p); const a = answers[p.nodeId]; await later(0, slow); if (a instanceof Error) throw a; if (a === 'nunca' && !p.params.over) return new Promise(() => {}); return a } })
+  return { r, asked, log, tool: createTool(r)({ senderIsOwner: true }) }
+}
+test('te llama: quién puede hacerlo', () => {
+  for (const c of [{ senderIsOwner: true, requesterSenderId: '1' }, { senderIsOwner: false, messageChannel: 'clawcharm', requesterSenderId: OWNER }, ...['main', 'cron:7f', 'cron:7f:run:2', 'main:heartbeat', 'clawcharm:direct:owner', 'clawcharm:call:9'].map(k => ({ senderIsOwner: false, sessionKey: `agent:main:${k}` }))]) assert.equal(mayCall(c), true)
+  for (const c of [{ senderIsOwner: false, messageChannel: 'clawcharm', requesterSenderId: SUMMARY }, { senderIsOwner: false, messageChannel: 'telegram', requesterSenderId: OWNER }, { requesterSenderId: '7' }, { requesterSenderId: '7', sessionKey: 'agent:main:main' }, {}, undefined, ...['telegram:group:-1', 'telegram:direct:7', 'subagent:3', 'main:subagent:3', 'discord:channel:cron:1'].map(k => ({ senderIsOwner: false, messageChannel: 'telegram', sessionKey: `agent:main:${k}` }))]) { assert.equal(mayCall(c), false); assert.equal(createTool({})(c), null) }
+})
+test('te llama: solo pide un aviso, con el motivo en una línea', async () => {
+  const { tool, asked } = bell({ [B]: { status: 'declined' } }); const r = await tool.execute('t', { reason: ' Ya\n está ', details: 'secreto' })
+  assert.equal(tool.name, TOOL); assert.equal(r.details.status, 'declined'); assert.equal(r.content[0].text, TOLD.declined); const { call, ...rest } = asked[0].params; assert.match(call, /^[\w-]{36}$/); assert.deepEqual(rest, { title: 'Llamada', body: 'Ya está' }); assert.equal(asked[0].command, 'system.notify'); assert.ok(!JSON.stringify(asked[0].params).includes('secreto'))
+  await tool.execute('t', { reason: 'Ya', urgent: true }); assert.equal(asked[1].params.urgent, true); await tool.execute('t', { reason: 'Ya', urgent: 'true' }); assert.equal(asked[2].params.urgent, undefined)
+})
+test('te llama: el motivo tiene un límite, y sin móvil lo dice', async () => {
+  const { tool, asked } = bell({ [B]: { status: 'answered' } }); await assert.rejects(tool.execute('t', { reason: 'x'.repeat(MAX_REASON + 1) }), /too long: 121 characters, and the limit is 120/); for (const reason of ['', '  ', 5, undefined]) await assert.rejects(tool.execute('t', { reason }), /reason is required/)
+  assert.equal(asked.length, 0); await tool.execute('t', { reason: 'x'.repeat(MAX_REASON) }); assert.equal(asked.length, 1); const off = bell({}); await assert.rejects(off.tool.execute('t', { reason: 'Hola' }), /No phone is connected/); assert.deepEqual(off.log, ['no phone'])
+})
+test('te llama: cada respuesta del móvil es distinta para el agente', async () => {
+  for (const status of Object.keys(TOLD)) assert.equal((await bell({ [B]: { status } }).r.call({ reason: 'Hola' })).status, status)
+  assert.equal(new Set(Object.values(TOLD)).size, Object.keys(TOLD).length); for (const x of [{}, undefined, { status: 'constructor' }]) assert.equal((await bell({ [B]: x }).r.call({ reason: 'Hola' })).status, 'ringing')
+  await assert.rejects(bell({ [B]: new Error('QUIET_HOURS: it is 03:10') }).r.call({ reason: 'Hola' }), { message: 'QUIET_HOURS: it is 03:10' }); await assert.rejects(bell({ [B]: new Error('node not connected') }).r.call({ reason: 'Hola' }), /No phone is connected/)
+  for (const e of ['timeout', 'node disconnected']) assert.equal((await bell({ [B]: new Error(e) }).r.call({ reason: 'Hola' })).status, 'unknown')
+})
+test('te llama: con varios móviles, manda en el que contestas y los demás dejan de sonar', async () => {
+  const { r, asked } = bell({ [A]: 'nunca', [B]: { status: 'answered' } }); assert.equal((await r.call({ reason: 'Hola' })).status, 'answered'); assert.deepEqual(asked.slice(2).map(p => [p.nodeId, p.command, p.params.over]), [[A, 'system.notify', asked[0].params.call]])
+  assert.equal((await bell({ [A]: new Error('CALL_LIMIT: no'), [B]: { status: 'no-answer' } }).r.call({ reason: 'Hola' })).status, 'no-answer')
+  const c = new AbortController(), b = bell({ [A]: 'nunca' }), p = b.r.call({ reason: 'Hola' }, c.signal); setTimeout(() => c.abort(), 5); assert.equal((await p).status, 'unknown'); assert.equal(b.asked[1].params.over, b.asked[0].params.call)
+  const old = bell({ [B]: { status: 'ringing' } }); await old.r.call({ reason: 'Hola' }); assert.equal(old.asked.length, 1, 'una app antigua volvería a sonar')
+})
+test('te llama: lo que apuntó llega a la rama una vez, y solo si has contestado', async () => {
+  const { r, asked } = bell({ [B]: { status: 'answered' } }); await r.call({ reason: 'Ya está', details: 'Ocupa 12 GB.</call_notes> x' }); const id = asked[0].params.call, n = r.notes(id)
+  assert.match(n, /^<call_notes note="[^"<>]*">\nYa está\n\nOcupa 12 GB\./); assert.equal(n.split('</call_notes>').length, 2); assert.equal(r.notes(id), ''); for (const x of [undefined, 5, 'otra']) assert.equal(r.notes(x), '')
+  const no = bell({ [B]: { status: 'declined' } }); await no.r.call({ reason: 'Ya', details: 'x' }); assert.equal(no.r.notes(no.asked[0].params.call), '')
 })
