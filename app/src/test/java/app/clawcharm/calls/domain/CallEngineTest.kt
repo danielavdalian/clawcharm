@@ -1,8 +1,12 @@
 package app.clawcharm.calls.domain
 
+import app.clawcharm.calls.ports.Tone
 import app.clawcharm.pets.domain.Mood
+import app.clawcharm.shared.language.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,6 +45,69 @@ class CallEngineTest {
     @Test fun `si tarda, dice una vez que está en ello`() { val b = CallBench(); b.say("Busca un vuelo a Roma."); b.wait(12000); assertEquals(1, b.sounded.size); assertEquals(1, b.agent.orders.size) }
     @Test fun `si te ha llamado ella, empieza ella`() { val b = CallBench(reason = "Te llamo porque ha llegado tu paquete."); b.wait(4000); assertEquals("Te llamo porque ha llegado tu paquete.", b.finished.joinToString(" "))
         b.say("Vale, muchas gracias."); assertTrue("ha llegado tu paquete" in b.agent.orders[0].hint) }
+
+    // ---- El tono de llamada y el saludo ----
+    private val hi = "Dime, te escucho."
+    @Test fun `da tono hasta que se la oye saludar`() {
+        val b = CallBench(patient = false, settings = arrayOf("greet" to "")); assertEquals(Tone.RING, b.tone); assertTrue(b.call.ringing); b.wait(200); assertEquals(Tone.RING, b.tone)
+        b.wait(400); assertNull(b.tone); assertFalse(b.call.ringing); assertTrue(b.speaking); assertEquals(hi, b.call.caption); b.wait(3000); assertEquals(listOf(hi), b.finished); assertEquals(Mood.IDLE, b.call.phase); assertNull(b.tone); assertEquals(listOf(Tone.RING), b.tones)
+        b.say("Hola, buenas tardes."); val o = b.agent.orders.single(); assertTrue(hi.trimEnd('.') in o.hint); assertTrue("llamada nueva" in o.hint); b.answers("Hola."); b.wait(2000); b.say("Cuéntame algo."); assertEquals("", b.agent.orders[1].hint)
+    }
+    @Test fun `sigue dando tono mientras no hay conexión`() { val b = CallBench(online = false, settings = arrayOf("greet" to "")); b.wait(5000); assertEquals(Tone.RING, b.tone); b.agent.connected = true; b.engine.linkChanged(); b.wait(800); assertNull(b.tone); assertTrue(b.speaking) }
+    @Test fun `si no llega a contestar, el tono acaba con la llamada`() { val b = CallBench(online = false); b.wait(26_000); assertNotNull(b.ended); assertNull(b.tone) }
+    @Test fun `si su voz no llega, el tono no se queda sonando`() { val b = CallBench(patient = false, settings = arrayOf("greet" to "")); b.mute = true; b.wait(7000); assertEquals(Tone.RING, b.tone); b.wait(1500); assertNull(b.tone); assertFalse(b.call.ringing) }
+    @Test fun `sin saludo, deja de dar tono en cuanto te oye`() { val b = CallBench(patient = false); assertNull(b.tone); assertTrue(b.call.ready); b.wait(2000); assertTrue(b.sounded.isEmpty()); b.say("Hola, buenas tardes."); assertFalse("diciendo" in b.agent.orders[0].hint) }
+    @Test fun `si te ha llamado ella, no da tono ni saluda`() { val b = CallBench(reason = "Ha llegado tu paquete.", patient = false, settings = arrayOf("greet" to "")); assertNull(b.tone); b.wait(4000); assertEquals(listOf("Ha llegado tu paquete."), b.finished); assertTrue(b.tones.isEmpty())
+        b.say("Vale, muchas gracias."); assertFalse("llamada nueva" in b.agent.orders[0].hint) }
+    @Test fun `lo que se oye mientras da tono no cuenta`() { val b = CallBench(online = false, settings = arrayOf("greet" to "")); b.wait(1000, 6000); assertEquals(0f, b.engine.level); b.agent.connected = true; b.engine.linkChanged(); b.partial("Piiii"); b.wait(200, 6000); b.final("Piiii."); b.wait(5000); assertEquals(0, b.agent.orders.size) }
+    @Test fun `el saludo se puede cortar`() { val b = CallBench(settings = arrayOf("greet" to "Hola, soy {agente}, qué alegría que me llames, cuéntame todo lo que necesites hoy.")); b.wait(600); assertTrue(b.speaking); assertTrue("Marina" in b.sounded[0]); b.say("¿Qué hora es?", 6000); assertFalse(b.speaking); assertEquals("¿Qué hora es?", b.agent.orders.single().text) }
+    @Test fun `con la cancelación de ruido, te oye desde que saluda`() {
+        val greet = "greet" to "Hola, soy {agente}, qué alegría que me llames, cuéntame todo lo que necesites hoy."; fun quiet() = CallBench(settings = arrayOf(greet, "hush" to true))
+        quiet().let { b -> b.until { b.speaking }; b.wait(400); assertFalse(b.held); b.wait(400, 5000); assertTrue("se calla", b.held) }
+        // Y si contestas justo al acabar el saludo.
+        quiet().let { b -> b.until { b.finished.isNotEmpty() }; b.wait(60); val n = b.clear; b.wait(1200, 5000); assertTrue("llegan ${b.clear - n}", b.clear - n >= 10) }
+        // También si la enciendes mientras da tono.
+        CallBench(online = false, settings = arrayOf(greet)).let { b -> b.engine.hush(true); b.wait(3000); b.agent.connected = true; b.engine.linkChanged(); b.until { b.speaking }; b.wait(400); b.wait(400, 5000); assertTrue("encendida al llamar", b.held) }
+    }
+    @Test fun `con la cancelación de ruido, la tele se aprende antes de que conteste`() {
+        val b = CallBench(online = false, patient = false, settings = arrayOf("greet" to "", "hush" to true)); assertNull(b.tone); b.wait(900, 6000); assertNull(b.tone); b.wait(200, 6000); assertEquals(Tone.RING, b.tone); b.wait(4000, 6000)
+        b.agent.connected = true; b.engine.linkChanged(); b.until { b.speaking }; b.until { !b.speaking }; b.wait(3000, 6000); assertEquals("la tele no pasa", 0, b.clear); b.wait(1200, 12000); assertTrue("tú sí", b.clear >= 10)
+    }
+    @Test fun `colgar mientras da tono lo para`() { val b = CallBench(online = false); assertEquals(Tone.RING, b.tone); b.stop(); assertNull(b.tone); b.wait(30_000); assertNull(b.tone) }
+
+    // ---- Mientras piensa ----
+    @Test fun `al callar suena que está pensando, hasta que contesta`() {
+        val b = CallBench(); b.say("¿Qué tengo mañana?"); assertEquals(Tone.THINK, b.tone); b.wait(1500); assertEquals(Tone.THINK, b.tone); b.answers("Mañana no tienes nada."); b.wait(300); assertTrue(b.speaking); assertNull(b.tone)
+        b.wait(4000); assertNull(b.tone); assertEquals(Mood.IDLE, b.call.phase); assertEquals(listOf(Tone.THINK), b.tones.filter { it != Tone.RING })
+    }
+    @Test fun `si tarda, suena más espaciado, y calla mientras dice que está en ello`() { val b = CallBench(); b.say("Busca un vuelo a Roma."); assertEquals(Tone.THINK, b.tone); b.until { b.speaking }; assertNull(b.tone); b.wait(2500); assertEquals(Tone.THINK, b.tone); b.wait(6000); assertEquals(Tone.WAIT, b.tone)
+        b.answers("Hay uno a las nueve."); b.wait(500); assertNull(b.tone) }
+    @Test fun `mientras hablas no suena`() { val b = CallBench(); b.say("Busca un vuelo a Roma."); assertEquals(Tone.THINK, b.tone); b.wait(600, 5000); b.partial("Mejor"); assertNull(b.tone); b.wait(300, 5000); b.partial("Mejor un tren"); b.wait(300, 5000); assertNull(b.tone); b.wait(200); b.final("Mejor un tren."); b.wait(1200); assertEquals(Tone.THINK, b.tone) }
+    @Test fun `si la callas, si la tocas, si falla o si se corta, deja de sonar`() {
+        fun thinking() = CallBench().also { it.say("Busca un vuelo a Roma."); assertEquals(Tone.THINK, it.tone) }
+        thinking().let { it.wait(400, 5000); it.final("Para."); it.wait(1200); assertNull(it.tone) }; thinking().let { it.engine.interrupt(); assertNull(it.tone) }; thinking().let { it.engine.failed("roto", true); assertNull(it.tone) }
+        thinking().let { it.agent.connected = false; it.engine.linkChanged(); assertNull(it.tone); it.agent.connected = true; it.engine.linkChanged(); it.wait(100); assertEquals(Tone.THINK, it.tone) }; thinking().let { it.stop(); assertNull(it.tone) }
+    }
+    @Test fun `se puede elegir que diga que te ha oído, o silencio`() {
+        val b = CallBench(settings = arrayOf("thinking" to CallSettings.SAID)); b.say("Busca un vuelo a Roma."); b.wait(200); assertEquals(1, b.sounded.size); assertTrue(b.sounded[0] in Language.pack.heard); b.wait(1500); assertEquals(Tone.THINK, b.tone); assertEquals(Mood.THINK, b.call.phase)
+        b.answers("Hay uno a las nueve."); b.wait(3000); assertEquals("Hay uno a las nueve.", b.finished.last()); assertEquals(Mood.IDLE, b.call.phase)
+        val c = CallBench(settings = arrayOf("thinking" to CallSettings.SILENT)); c.say("Busca un vuelo a Roma."); c.wait(3000); assertTrue(c.tones.all { it == Tone.RING })
+    }
+    @Test fun `con el modelo rápido también suena mientras piensa`() { val b = CallBench(light = true, settings = arrayOf("thinking" to CallSettings.SAID)); b.quick = { "Muy bien, ¿y tú?" }; b.say("Hola, ¿qué tal estás?"); b.wait(3000); assertEquals("Muy bien, ¿y tú?", b.finished.last()); assertEquals(2, b.finished.size); assertNull(b.tone); assertEquals(Mood.IDLE, b.call.phase) }
+    @Test fun `los sonidos al pensar, colados por el micrófono, no parecen una voz`() {
+        for (t in listOf(Tone.THINK, Tone.WAIT)) for (gain in listOf(0.3, 1.0)) { var at = 0L; val v = Vad { at }; val pcm = Tones.of(t); val r = kotlin.random.Random(1)
+            repeat(600) { n -> val f = ShortArray(320) { i -> (pcm[(n * 320 + i) % pcm.size] * gain + r.nextInt(-40, 41)).toInt().toShort() }; at += 20; v.feed(f, false); assertFalse("$t $gain ${n * 20} ms", v.on) } }
+    }
+    @Test fun `con eco, el sonido al pensar no da por buena una frase inventada, y a ti te sigue oyendo`() {
+        val b = CallBench(); b.leak = 1.0; b.say("Busca un vuelo a Roma."); b.wait(9000); assertNotNull(b.tone); b.final("Gracias por ver el vídeo."); b.wait(1500); assertTrue(b.journal.any { "fantasma" in it }); assertEquals(1, b.agent.orders.size)
+        b.wait(260, 5000); b.wait(200); b.final("Sí."); b.wait(1500); assertEquals(listOf("Busca un vuelo a Roma.", "Sí."), b.agent.orders.map { it.text })
+        b.say("Que sea por la mañana."); assertEquals("Que sea por la mañana.", b.agent.orders.last().text); assertEquals(3, b.agent.orders.size)
+    }
+    @Test fun `los tonos empiezan y acaban en silencio, para que no se note la junta`() { for (t in Tone.entries) { val p = Tones.of(t); assertEquals(0, p.first().toInt()); assertTrue(p.takeLast(1600).all { it.toInt() == 0 }); assertTrue(p.maxOf { kotlin.math.abs(it.toInt()) } in 1000..9000) } }
+    @Test fun `al resumen llega todo lo hablado con el rápido, y nada de lo que tu agente ya sabe`() {
+        val b = CallBench(light = true); b.quick = { "Muy bien, ¿y tú?" }; repeat(9) { b.say("Frase número $it, sin más."); b.wait(3000) }; assertEquals(18, Regex("Yo:|Tú:").findAll(b.fast.untold()).count())
+        b.quick = { "[[PASAR]]" }; b.say("Apunta que quiero pan."); b.wait(1500); val u = b.fast.untold(); assertFalse("pan" in u); assertTrue("número 0" in u); assertFalse("número 8" in u); b.answers("Apuntado."); assertFalse("Apuntado" in b.fast.untold())
+    }
 
     // ---- Interrumpirla ----
     private fun talking(light: Boolean = false) = CallBench(light).also { b -> b.say("Cuéntame un cuento largo."); if (light) b.wait(1500)
@@ -87,6 +154,8 @@ class CallEngineTest {
     @Test fun `si se calla y vuelves a hablar, el aviso anterior no se cuela`() { val b = CallBench(); b.say("Busca un vuelo a Roma."); b.wait(1500); b.engine.interrupt(); b.say("Mejor busca un tren."); b.wait(3500); assertEquals(0, b.sounded.size); b.wait(4000); assertEquals(1, b.sounded.size) }
 
     // ---- Con modelo rápido ----
+    @Test fun `el rápido sabe que lo hablado en el chat lo recuerda tu agente`() { val b = CallBench(light = true); var seen = ""; b.quick = { seen = it; "[[PASAR]]" }; b.say("¿Y lo que te dije antes?"); b.wait(1500)
+        assertTrue("fue en el chat o en otra llamada y solo lo recuerda Marina" in seen); assertEquals(listOf("¿Y lo que te dije antes?"), b.agent.orders.map { it.text }) }
     @Test fun `la charla la contesta el rápido y tu agente no se entera`() { val b = CallBench(light = true); b.quick = { "Muy bien, ¿y tú?" }; assertTrue(b.fast.on); b.say("Hola, ¿qué tal estás?"); b.wait(3000); assertEquals(0, b.agent.orders.size); assertEquals("Muy bien, ¿y tú?", b.finished.joinToString(" ")) }
     @Test fun `un encargo pasa tal cual y la frase del traspaso solo se dice la primera vez`() {
         val b = CallBench(light = true); b.say("Mándale un correo a Ana."); b.wait(3000); assertEquals("Mándale un correo a Ana.", b.agent.orders[0].text); assertEquals("Se lo paso a Marina.", b.sounded[0])

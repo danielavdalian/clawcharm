@@ -7,8 +7,11 @@ import { listDevicePairing } from 'openclaw/plugin-sdk/device-bootstrap'
 import { createOutboundPayloadPlan } from 'openclaw/plugin-sdk/channel-outbound'
 import { agentControlText } from 'openclaw/plugin-sdk/interactive-runtime'
 import { getAgentScopedMediaLocalRootsForSources } from 'openclaw/plugin-sdk/media-local-roots'
+import { applySessionEntryPatch, getSessionEntryAsync } from 'openclaw/plugin-sdk/session-store-runtime'
+import { appendAssistantMirrorMessageByIdentity } from 'openclaw/plugin-sdk/session-transcript-runtime'
 import { ID, OWNER, SUMMARY, addPhone, deviceOf, dropPhone, isDevice, mainAgentOf, needsPhone, no, ownerKnown, phones, roleOf } from './src/access.js'
 import { TEMPLATE, conversation, createChannel, fit } from './src/channel.js'
+import { createCalls, createNews } from './src/calls.js'
 import { brief } from './src/cards.js'
 import { createOnce } from './src/once.js'
 import { MAX_FILE } from './src/files.js'
@@ -84,6 +87,21 @@ export default defineChannelPluginEntry({
       if (last) ring(brief(message), sessionKey)   // Has cerrado la app antes de que acabara.
     }
 
+    const news = createNews(open('news', 200, 7 * DAY)), calls = createCalls({
+      agent: api.runtime.subagent, entry: getSessionEntryAsync, patch: applySessionEntryPatch, chat: conversation, notes: async k => (await news.take(k)).before, hung: open('calls', 100, 2 * DAY),
+      warn: t => api.logger.warn(`clawcharm: ${t}`), later: f => void own(f).catch(e => api.logger.error(`clawcharm: ${first(e)}`)),
+      // Se escribe en la conversación, y así el agente también lo recuerda allí.
+      post: async ({ agentId, id, text }) => {
+        const sessionKey = conversation(agentId), sessionId = (await getSessionEntryAsync({ agentId, sessionKey }))?.sessionId; if (!sessionId) throw new Error('call note: this agent has no chat yet')
+        const r = await appendAssistantMirrorMessageByIdentity({ agentId, sessionKey, sessionId, text, idempotencyKey: `${ID}-call:${id}`, config: cfg() })
+        if (!r.ok) throw new Error(`call note: ${r.reason}`)
+        const note = text.replaceAll('**', '')
+        await news.add(sessionKey, id, note)
+        announce({ id, sessionKey, note }); ring(note, sessionKey)
+      },
+    })
+    api.lifecycle.onDispose(api.runtime.events.onSessionTranscriptUpdate(u => calls.hear(u)))
+
     /** Un gráfico. Va con la respuesta del turno en el que lo dibuja; si no es de esta conversación, es un mensaje que manda por su cuenta. */
     const show = async ({ title, html, context }) => {
       const agentId = agentIn(context.sessionKey), sessionKey = conversation(agentId), runId = context.sessionKey === sessionKey && context.currentMessageId ? String(context.currentMessageId) : undefined
@@ -93,7 +111,7 @@ export default defineChannelPluginEntry({
     api.registerWidgetPresenter?.(createPresenter({ cfg, agentIn, show }))
 
     // ---- Desde la app ----
-    const turn = createTurn({ api, runtime: () => runtime, tell }), uploads = createUploads()
+    const turn = createTurn({ api, runtime: () => runtime, tell, news }), uploads = createUploads()
     /** Registra un método. [f] recibe quién llama, según el Gateway, y devuelve { ok, ... } o un rechazo. */
     const method = (name, scope, f) => api.registerGatewayMethod(`${ID}.${name}`, async ({ client, params, respond, context }) => {
       gate = context; const device = deviceOf(client); let r
@@ -145,6 +163,13 @@ export default defineChannelPluginEntry({
         const r = await turn({ role, agentId, sessionKey: conversation(agentId), id, text, files, thinking: word(p.thinking), queueMode: word(p.queueMode) })
         if (r.ok) uploads.drop(device, (p.attachments ?? []).map(a => a.upload).filter(Boolean)); return r
       })
+    })
+    // La app abre la rama con la conexión de propietario y aquí se termina de preparar. Al colgar, el agente resume y el chat recibe la nota, aunque ya hayas cerrado la app.
+    method('call', 'operator.write', async ({ role, p }) => role === OWNER ? calls.begin({ sessionKey: p.sessionKey }) : denied)
+    method('hang', 'operator.write', async ({ device, role, p }) => {
+      if (role !== OWNER) return denied
+      const id = key(p.idempotencyKey); if (!id) return no('INVALID_REQUEST', 'idempotencyKey is required')
+      return once(`${device}:${id}`, () => calls.hang({ sessionKey: p.sessionKey, id, head: p.head, ask: p.ask }))
     })
     // La conexión sin huella no manda texto: solo puede pedir el que guardó la de propietario.
     method('summary', 'operator.write', async ({ device, role, p }) => {

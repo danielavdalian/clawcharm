@@ -1,6 +1,6 @@
 # Clawcharm channel for OpenClaw
 
-This plugin gives the Clawcharm app a channel of its own in your OpenClaw. With it, your agent knows that you are writing from the app and not from the web, and it can send you buttons, photos, files, audio and charts that you can touch. You can send it photos and files too.
+This plugin gives the Clawcharm app a channel of its own in your OpenClaw. With it, your agent knows that you are writing from the app and not from the web, and it can send you buttons, photos, files, audio and charts that you can touch. You can send it photos and files too, and each call leaves a summary in the chat.
 
 It is optional. Without it, the app keeps working and writes as if it were the web.
 
@@ -9,7 +9,7 @@ It is optional. Without it, the app keeps working and writes as if it were the w
 
 ## Install
 
-You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Version 1.1.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
+You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later. Version 1.2.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
 
 1. Save a copy of your configuration. `openclaw config file` prints where it is.
 
@@ -83,7 +83,7 @@ Each phone has two connections, and each one is a different device for OpenClaw:
 
 | Connection | List | What it can do on this channel |
 |---|---|---|
-| With fingerprint | `allowFrom` | Write, send files, press buttons, and add or remove this phone |
+| With fingerprint | `allowFrom` | Write, send files, press buttons, call, and add or remove this phone |
 | Without fingerprint | `summaryFrom` | Read, and ask for the summary. It cannot send its own text: it asks for the one you saved with your fingerprint |
 
 - Both lists start empty. A device that is not in them is rejected, even if it is paired.
@@ -114,6 +114,17 @@ Your agent draws charts with OpenClaw's own `show_widget` tool. The plugin only 
 
 If your agent has a limited list of tools, `show_widget` has to be in it. The plugin does not change that list.
 
+## Calls
+
+The app starts each call as a branch of the chat, with OpenClaw's own `sessions.create`: a copy of the conversation, with its own name. What you say goes to that branch, and the chat stays as it was.
+
+- **When the call starts,** the plugin separates the branch from the chat. Otherwise, OpenClaw wakes your agent in the chat for each thing you say in the call. It also gives the app the summaries your agent has not read yet, for when you call twice in a row.
+- **When you hang up,** the plugin asks your agent, in the branch, for a short summary and writes it in the chat. It does this in OpenClaw, so it works even if you close the app. If a task is still running, the summary waits for it. Anything your agent finishes later in the branch arrives in the chat too.
+- **With your next message in the chat,** your agent also gets the summaries it has not read. Some agents, such as Claude Code, keep their own copy of the conversation and would not see them.
+- A call in which nobody spoke leaves nothing behind. The other branches stay in OpenClaw as `agent:<agent>:clawcharm:call:<id>`.
+
+Only the connection with your fingerprint can prepare a call or hang up, and only for branches of this chat. The summary costs one more turn of your agent for each call.
+
 ## What it changes in your configuration
 
 - `channels.clawcharm`: the two lists.
@@ -127,12 +138,13 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 
 ## Limits
 
-- It uses three things that OpenClaw does not document as public: the device verified by the Gateway, the queue mode of a message and the folder where it keeps the smaller copies of photos. If an update removes the first one, the channel rejects everybody. If it moves the last one, Download may get the smaller copy. Run the tests again before you update.
+- It uses four things that OpenClaw does not document as public: the device verified by the Gateway, the queue mode of a message, the link between a branch and its chat, and the folder where it keeps the smaller copies of photos. If an update removes the first one, the channel rejects everybody. If it moves the last one, Download may get the smaller copy. Run the tests again before you update.
 - Charts of up to 1 MB, about as wide as the phone. Their links do not open, and frames (`iframe`) and OpenClaw's dashboard features do not work in them.
 - What you send: up to 10 files per message, 25 MB each and 50 MB in all. They arrive in parts, so a cut in the connection does not start them again. The plugin holds them in memory until you send the message, for 10 minutes at most; after that, OpenClaw keeps them like the ones from any other channel.
 - What your agent sends: files of up to 25 MB. The channel keeps the last 500 messages with buttons or files, and the files for 60 days.
 - OpenClaw makes large photos smaller before it sends them. The chat shows that copy, and Download gets the original: the same bytes, with everything the camera saved, such as the place. The channel reads it with the agent's own permissions and keeps up to 250 MB of originals; then the oldest ones go. If it cannot tell which file a photo came from, or the original is over 25 MB, Download gets the copy and the app says so. For this you need Clawcharm 3.10.2.
-- Calls still use OpenClaw's own method, but they stay in the same conversation. They do not start a new one after the time you chose, and they count as activity.
+- What you say in a call goes through OpenClaw's own `chat.send`, not through this channel. A call does not start a new conversation after the time you chose.
+- An app older than 3.12.0 talks in the chat's own conversation, without a summary.
 
 ## Tests
 

@@ -10,6 +10,8 @@ import app.clawcharm.agents.ui.NewAgent
 import app.clawcharm.appSettings
 import app.clawcharm.callSettings
 import app.clawcharm.calls
+import app.clawcharm.calls.domain.CallSettings
+import app.clawcharm.calls.domain.Greeting
 import app.clawcharm.calls.ui.CallRows
 import app.clawcharm.calls.ui.VoiceRows
 import app.clawcharm.chatSettings
@@ -74,6 +76,8 @@ class OwnWords(private val r: Rows, private val agents: AgentRows, private val c
         if (!voices.isTts && voices.models.isNotEmpty()) append("- voice_model: ${list(voices.models + "auto")}. Now: ${petSettings.voiceModel().ifEmpty { "auto" }}. Model that turns the answer into speech.\n")
         if (conversation.levels.isNotEmpty()) append("- call_thinking: ${list(conversation.levels + "auto")}. Now: ${petSettings.think().ifEmpty { "auto" }}. How much the agent thinks before answering in calls.\n")
         append("- handover_phrase: free text of up to ${CallRows.PHRASE} characters, or \"auto\". Now: ${JSONObject.quote(petSettings.pass().ifEmpty { "auto" })}. Exactly what is said aloud in calls when a task is handed to the agent. Write only the words to say; write {agent} where the agent's name goes.\n")
+        append("- call_greeting: free text of up to ${CallRows.PHRASE} characters, \"none\" for no greeting, or \"auto\". Now: ${JSONObject.quote(fastVoice.greeting().ifEmpty { "none" })}. The first words heard when the person calls the agent and it picks up. Write only the words to say, in the language of the call; write {agent} where the agent's name goes.\n")
+        append("- thinking_sound: \"sound\", \"voice\" or \"none\". Now: ${THINKING.entries.first { it.value == callSettings.thinking() }.key}. What is heard in calls after the person stops speaking, while the agent thinks: a soft sound, a short spoken acknowledgement and then the soft sound, or nothing.\n")
         append("- agent_instructions: free text, or \"\" to clear it. The person's instructions for the agent in calls: how it talks to them (tone, length, form of address) and what it must check or keep in mind. They belong to the pet in use. Now: ${JSONObject.quote(petSettings.how())}.\n")
         append("- fast_model_instructions: free text, or \"\" to clear it. The same, for the fast model that answers small talk on behalf of that agent: how it talks and which extra things it must always hand over to the agent, for example questions about whether something is done. It has no tools and cannot check anything, so it can never be told to do more by itself. Now: ${JSONObject.quote(petSettings.lightHow())}.\n")
         append("  For these two, the value is always one plain string, never an object: the complete new text in the person's language, keeping what still applies. How they want to be spoken to goes in both. Something to be verified goes in both: the fast model hands it over, the agent verifies it. What is said aloud when handing over is handover_phrase, not this.\n")
@@ -106,6 +110,8 @@ class OwnWords(private val r: Rows, private val agents: AgentRows, private val c
         str("voice_model")?.let(::auto)?.takeIf { (it.isEmpty() || it in voices.models) && it != petSettings.voiceModel() }?.let { l += Change("voice_model", tr("Modelo de voz"), voice.voiceModelName(it), voice.voiceModelName(petSettings.voiceModel())) { petSettings.setVoiceModel(it, r.to) } }
         str("call_thinking")?.let(::auto)?.takeIf { (it.isEmpty() || it in conversation.levels) && it != petSettings.think() }?.let { l += Change("call_thinking", tr("Cuánto piensa en las llamadas"), call.thinkName(it), call.thinkName(petSettings.think())) { petSettings.setThink(it, r.to) } }
         str("handover_phrase")?.let(::auto)?.replace(Regex("\\s+"), " ")?.take(CallRows.PHRASE)?.takeIf { it != petSettings.pass() }?.let { l += Change("handover_phrase", tr("Qué dice al pasar un encargo"), "«${fastVoice.phrase(it)}»", "«${fastVoice.phrase()}»") { petSettings.setPass(it, r.to) } }
+        str("call_greeting")?.let { if (it == "none") Greeting.NONE else auto(it) }?.replace(Regex("\\s+"), " ")?.take(CallRows.PHRASE)?.takeIf { it != petSettings.greet() && fastVoice.greeting(it) != fastVoice.greeting() }?.let { l += Change("call_greeting", tr("Saludo al contestar"), call.greets(it), call.greets(petSettings.greet())) { petSettings.setGreet(it, r.to) } }
+        str("thinking_sound")?.let(THINKING::get)?.takeIf { it != callSettings.thinking() }?.let { l += Change("thinking_sound", tr("Mientras piensa"), call.thinks(it), call.thinks(callSettings.thinking())) { callSettings.setThinking(it) } }
         // Si a la vez se cambia de agente, se nombra al nuevo.
         val whose = l.firstOrNull { it.key == "agent" }?.let { auto(str("agent").orEmpty()) }?.ifEmpty { agentBook.all.firstOrNull()?.id } ?: conversation.agentId
         val name = agentBook.all.firstOrNull { it.id == whose }?.name?.ifEmpty { null } ?: agentBook.label
@@ -143,6 +149,7 @@ class OwnWords(private val r: Rows, private val agents: AgentRows, private val c
 
     private companion object {
         /** Lo que cada mascota puede tener a su manera. */
-        val OWN = setOf("call_language", "agent", "chat_model", "voice_id", "voice_model", "call_thinking", "handover_phrase", "agent_instructions", "fast_model_instructions")
+        val OWN = setOf("call_language", "agent", "chat_model", "voice_id", "voice_model", "call_thinking", "handover_phrase", "call_greeting", "agent_instructions", "fast_model_instructions")
+        val THINKING = mapOf("sound" to "", "voice" to CallSettings.SAID, "none" to CallSettings.SILENT)
     }
 }

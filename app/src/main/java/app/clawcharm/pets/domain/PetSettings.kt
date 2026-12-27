@@ -5,7 +5,7 @@ import app.clawcharm.shared.storage.Store
 /** Lo que cada mascota puede tener a su manera. La primera clave de cada grupo dice si lo tiene. */
 enum class Part(vararg val keys: String) {
     AGENT("agent"), LIGHT("light", "lightwas"), VOICE("via", "voiceid", "voicefor"), SPEECH("voicemodel"), THINK("think"),
-    PASS("pass"), TALK("talklang"), HOW("how"), FAST("lighthow")
+    PASS("pass"), TALK("talklang"), HOW("how"), FAST("lighthow"), GREET("greet")
 }
 
 /** Para quién es un cambio. */
@@ -65,6 +65,9 @@ class PetSettings(
     /** Tu frase al pasar un encargo; vacía, la de siempre. */
     fun pass() = get(Part.PASS)
     fun setPass(v: String, to: To = To.HERE) = put(Part.PASS, to, v)
+    /** El saludo al contestar: vacío, el de siempre. */
+    fun greet() = get(Part.GREET)
+    fun setGreet(v: String, to: To = To.HERE) = put(Part.GREET, to, v)
     /** Cuánto piensa tu agente en las llamadas. */
     fun think() = get(Part.THINK)
     fun setThink(v: String, to: To = To.HERE) = put(Part.THINK, to, v)

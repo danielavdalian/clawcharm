@@ -36,7 +36,7 @@ interface AgentWatcher {
     fun failed(why: String, mine: Boolean)
 }
 
-/** La conversación con tu agente, la misma que tiene en tu OpenClaw: el chat, las llamadas y el resumen escriben en ella. */
+/** La conversación con tu agente, la misma que tiene en tu OpenClaw: el chat y el resumen escriben en ella. Las llamadas, solo si no pueden tener la suya. */
 class Conversation(
     private val pets: PetSettings, private val book: AgentBook, private val chat: ChatSettings, private val net: Wires, private val channel: Channel, private val timer: Timer, private val calls: () -> Boolean,
     /** Hay que volver a preguntar qué agentes hay. */
@@ -238,6 +238,8 @@ class Conversation(
     /** Un mensaje con botones o archivos, uno que tu agente manda por su cuenta, la respuesta a una orden o lo que se ha contestado. */
     fun told(p: JSONObject) {
         val from = p.optString("sessionKey"); val here = from == key; val run = p.optString("runId"); val id = p.optString("id")
+        // El resumen de una llamada: ya está escrito en la conversación.
+        if (p.has("note")) { if (seen.put("note$id", 0) == null) rang(from, p.optString("note"), true); return }
         if (p.optBoolean("settled")) { if (here && settled.add(run)) { while (settled.size > 60) settled.remove(settled.first()); timer.after(1500) { if (this.run == run) { finish(run); changed() } } }; return }
         if (!p.has("at")) { Kept.answerIn(p)?.let { a -> card(id)?.answer = a; changed() }; return }
         // Llega por las dos conexiones: se aplica una vez.
@@ -251,8 +253,8 @@ class Conversation(
         if (k.own || k.said.isNotEmpty()) { if (!open && !calls()) unread = true; arrived(key, news, run in mineRuns) }
         changed()
     }
-    /** El aviso que llega con la app sin conexión: el mensaje ya está en la conversación. */
-    fun rang(from: String, text: String) { if (from == key) { if (!open) unread = true; loadHistory() }; arrived(from, text, false); changed() }
+    /** Hay un mensaje que ya está en la conversación. Así llega también el aviso con la app sin conexión. */
+    fun rang(from: String, text: String, mine: Boolean = false) { if (from == key) { if (!open) unread = true; loadHistory() }; arrived(from, text, mine); changed() }
     private fun card(id: String) = stored[id] ?: messages.firstNotNullOfOrNull { m -> m.kept.firstOrNull { it.id == id } }
 
     /** Lo que se está contestando, hasta que tu OpenClaw diga que le ha llegado. */

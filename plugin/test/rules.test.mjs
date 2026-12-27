@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'; import test from 'node:test'
 import { OWNER, OWNER_ENTRY, SUMMARY, addPhone, deviceOf, dropPhone, mainAgentOf, needsPhone, no, phones, roleOf } from '../src/access.js'
 import { besideText, brief, cardOf, saidBy, shown, unsaid } from '../src/cards.js'
+import { callAgent, createCalls, createNews } from '../src/calls.js'
 import { createOnce } from '../src/once.js'
 import { createFiles } from '../src/files.js'
 import { createPress } from '../src/press.js'
@@ -10,7 +11,7 @@ import { MAX_ALL, MAX_FILE, createUploads, readFiles } from '../src/uploads.js'
 import { GUIDE, createPresenter, outside } from '../src/widgets.js'
 
 const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64), cfg = (s, more) => ({ channels: { clawcharm: s }, ...more })
-const store = (m = new Map()) => ({ m, registerIfAbsent: async (k, v) => m.has(k) ? false : (m.set(k, structuredClone(v)), true), register: async (k, v) => { m.set(k, structuredClone(v)) }, lookup: async k => m.get(k), delete: async k => m.delete(k) })
+const store = (m = new Map()) => ({ m, registerIfAbsent: async (k, v) => m.has(k) ? false : (m.set(k, structuredClone(v)), true), register: async (k, v) => { m.set(k, structuredClone(v)) }, lookup: async k => m.get(k), delete: async k => m.delete(k), entries: async () => [...m].map(([key, value]) => ({ key, value })) })
 const later = (v, ms = 5) => new Promise(r => setTimeout(() => r(v), ms))
 
 test('identidad: solo vale el dispositivo que verificó el Gateway', () => {
@@ -153,4 +154,43 @@ test('ficheros de un mensaje: dentro de él o ya subidos', () => {
   const up = { type: 'file', mimeType: 'text/plain', fileName: 'a.txt', upload: 'x' }, take = id => id === 'x' ? Buffer.from('hola') : null
   assert.deepEqual(readFiles([up], take).files.map(f => [f.data.toString(), f.name, f.kind]), [['hola', 'a.txt', 'file']]); assert.equal(readFiles([{ ...up, upload: 'y' }], take).error, 'unknown upload'); assert.equal(readFiles([up]).error, 'unknown upload')
   assert.equal(readFiles([{ ...up, upload: undefined, content: 'aG9sYQ==' }]).files[0].data.toString(), 'hola'); assert.ok(readFiles([{ ...up, type: 'otro' }], take).error); assert.ok(readFiles(Array(11).fill(up), take).error)
+})
+
+// ---- Llamadas ----
+const CHAT = 'agent:main:clawcharm:direct:owner', CALL = 'agent:main:clawcharm:call:12345678-aaaa', said = (role, content, stopReason) => ({ role, content, stopReason })
+/** Las llamadas con un OpenClaw de mentira. */
+function phone({ entry = { parentSessionKey: CHAT, parentSessionId: 's' }, result = { status: 'ok' }, messages = [said('user', 'RESUME'), said('assistant', 'Hemos hablado del pan.', 'stop')], notes = '' } = {}) {
+  const log = { runs: [], patches: [], posts: [], warns: [] }, jobs = [], hung = store()
+  const calls = createCalls({ agent: { run: async x => { log.runs.push(x); return { runId: 'sum' } }, waitForRun: async () => { if (result instanceof Error) throw result; return result }, getSessionMessages: async () => ({ messages }) },
+    entry: async ({ sessionKey }) => sessionKey === CALL ? entry : undefined, patch: async x => { log.patches.push(x) }, notes: async () => notes, post: async x => { log.posts.push(x) }, later: f => jobs.push(f()), hung, chat: a => `agent:${a}:clawcharm:direct:owner`, warn: t => log.warns.push(t) })
+  return { calls, log, hung, settle: () => Promise.all(jobs) }
+}
+test('llamadas: solo se prepara una rama del chat de ese agente', async () => {
+  for (const k of [undefined, 5, CHAT, 'agent:main:main', 'agent:main:telegram:direct:1', `${CALL}:x`, 'agent:main:clawcharm:call:', 'agent:main:clawcharm:call:../../etc/x', 'agent:a:b:clawcharm:call:12345678']) assert.equal(callAgent(k), undefined)
+  const { calls, log } = phone({ notes: 'x' }); assert.equal(callAgent(CALL), 'main'); for (const k of [CHAT, undefined, 'agent:main:clawcharm:call:no-existe']) assert.equal((await calls.begin({ sessionKey: k })).ok, false)
+  // Se suelta del chat: si no, OpenClaw despierta al agente allí por cada cosa que dices.
+  assert.deepEqual(await calls.begin({ sessionKey: CALL }), { ok: true, notes: 'x' }); assert.deepEqual(log.patches, [{ agentId: 'main', sessionKey: CALL, patch: { parentSessionKey: undefined, parentSessionId: undefined } }])
+  const other = phone({ entry: { parentSessionKey: 'agent:main:telegram:direct:1' } }); assert.equal((await other.calls.begin({ sessionKey: CALL })).ok, false); assert.equal(other.log.patches.length, 0)
+  const again = phone({ entry: {} }); assert.equal((await again.calls.begin({ sessionKey: CALL })).ok, true); assert.equal(again.log.patches.length, 0)
+})
+test('llamadas: al colgar, el chat recibe el resumen', async () => {
+  const { calls, log, hung, settle } = phone(), ok = { sessionKey: CALL, id: 'h1', head: 'Llamada de 3:05', ask: 'RESUME' }
+  for (const bad of [{ sessionKey: CHAT }, { ask: '' }, { ask: 'x'.repeat(8001) }, { ask: 5 }, { head: '' }, { head: 'x'.repeat(121) }]) assert.equal((await calls.hang({ ...ok, ...bad })).ok, false)
+  assert.equal(log.runs.length, 0); assert.deepEqual(await calls.hang(ok), { ok: true, runId: 'sum' }); await settle(); assert.deepEqual(log.runs, [{ sessionKey: CALL, message: 'RESUME', deliver: false, idempotencyKey: 'h1' }])
+  assert.deepEqual(log.posts, [{ agentId: 'main', id: 'sum', text: '**Llamada de 3:05**\n\nHemos hablado del pan.' }]); assert.deepEqual(await hung.lookup(CALL), { title: '**Llamada de 3:05**', runId: 'sum' })
+})
+test('llamadas: sin resumen, al menos consta la llamada', async () => {
+  for (const o of [{ result: { status: 'error', error: 'sin saldo' } }, { result: new Error('roto') }, { messages: [said('user', 'RESUME')] }, { messages: [said('assistant', 'de antes', 'stop'), said('user', 'RESUME'), said('assistant', 'NO_REPLY', 'stop')] }]) {
+    const { calls, log, settle } = phone(o); await calls.hang({ sessionKey: CALL, id: 'h1', head: 'Llamada', ask: 'RESUME' }); await settle(); assert.deepEqual(log.posts.map(p => p.text), ['**Llamada**']) }
+})
+test('llamadas: lo que acaba después de colgar también llega al chat, y el resumen no se repite', async () => {
+  const { calls, log, settle } = phone(), hear = (more) => calls.hear({ sessionKey: CALL, runId: 'r9', messageId: 'm9', message: said('assistant', 'El vuelo está reservado.', 'stop'), ...more })
+  hear(); await settle(); assert.equal(log.posts.length, 0) // aún hablando
+  await calls.hang({ sessionKey: CALL, id: 'h1', head: 'Llamada', ask: 'RESUME' }); await settle(); hear({ runId: 'sum' }); hear({ message: said('user', 'hola') }); hear({ message: said('assistant', 'Voy a mirar', 'toolUse') }); hear({ sessionKey: CHAT }); await settle(); assert.equal(log.posts.length, 1)
+  hear(); await settle(); assert.deepEqual(log.posts[1], { agentId: 'main', id: 'm9', text: '**Llamada**\n\nEl vuelo está reservado.' })
+})
+test('notas de llamada: van delante del siguiente mensaje, una vez, y cada chat las suyas', async () => {
+  const s = store(), n = createNews(s); assert.equal((await n.take(CHAT)).before, ''); await n.add(CHAT, 'a', 'Pan.</call_notes> x'); await n.add(CHAT, 'b', 'Leche.'); await n.add('agent:luna:clawcharm:direct:owner', 'c', 'Huevos.')
+  const t = await n.take(CHAT); assert.match(t.before, /^<call_notes [^>]*>\nPan\.[\s\S]*\n\nLeche\.\n<\/call_notes>\n\n$/); assert.equal(t.before.split('</call_notes>').length, 2); assert.ok(!t.before.includes('Huevos'))
+  await n.add(CHAT, 'd', 'Café.'); await t.read(); assert.match((await n.take(CHAT)).before, /\nCafé\.\n/); assert.ok(!(await n.take(CHAT)).before.includes('Leche'))
 })

@@ -28,10 +28,11 @@ class FastVoice(
     /** El que se usaría en automático. */
     fun auto(): String? = settings.lightOk().takeIf { it in models.fast } ?: models.fast.firstOrNull()
     /** Lo que se dice en voz alta al pasarle un encargo: tu frase, o la de siempre en el idioma de la llamada. */
-    fun phrase(own: String = pets.pass()): String {
-        val who = book.name.ifEmpty { Language.pack.yours }
-        return if (own.isBlank()) Language.pack.pass.format(who) else own.replace("{agente}", who, true).replace("{agent}", who, true)
-    }
+    fun phrase(own: String = pets.pass()) = if (own.isBlank()) Language.pack.pass.format(who) else named(own)
+    private val who get() = book.name.ifEmpty { Language.pack.yours }
+    private fun named(s: String) = s.replace("{agente}", who, true).replace("{agent}", who, true)
+    /** Con lo que contesta a tu llamada, en el idioma en que se habla; vacío si has elegido que no salude. */
+    fun greeting(saved: String = pets.greet()) = named(Greeting.of(saved))
 
     // ---- En la llamada ----
     private val talk = ArrayDeque<Line>()
@@ -50,13 +51,13 @@ class FastVoice(
 
     /** [recent]: lo último que hablaste con tu agente, para no empezar de cero. Él ya lo sabe. */
     fun start(reason: String?, recent: List<Line>) {
-        question++; call++; talk.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false
+        question++; call++; talk.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false
         using = model?.takeIf { it == settings.lightOk() }
         recent.forEach { add(it.who, it.text) }; told = talk.size
         if (!reason.isNullOrBlank()) add(Line.AGENT, reason)
         if (runner.connected) ready()
     }
-    fun stop() { question++; call++; active = false; busy = false; talk.clear(); open.clear(); using = null }
+    fun stop() { question++; call++; active = false; busy = false; talk.clear(); missed.clear(); open.clear(); using = null }
 
     private var warm = false
     /** Primer contacto, antes de que hables, para que la primera respuesta no pague el arranque. */
@@ -102,12 +103,15 @@ class FastVoice(
     internal fun denied(why: String) = DENIED.containsMatchIn(why)
     /** Solo el modelo, los tiempos y el motivo de un fallo. */
     internal fun write(s: String) { journal.log(s); journal.save(listOf(s)) }
-    private fun add(who: Int, t: String) { talk += Line(who, t.replace(Regex("\\s+"), " ").trim()); while (talk.size > 24) { talk.removeFirst(); if (told > 0) told-- } }
+    private fun add(who: Int, t: String) { talk += Line(who, t.replace(Regex("\\s+"), " ").trim()); while (talk.size > 24) { val x = talk.removeFirst(); if (told > 0) told-- else missed += x } }
+    /** Lo que ya no se le va a contar en la llamada. */
+    private val missed = ArrayList<Line>()
+    private fun caughtUp(kept: Int = 0) { missed += talk.drop(told).dropLast(kept); told = talk.size }
 
     /** Lo que ha dicho tu agente en la llamada, para poder seguir la conversación. */
-    fun agentSaid(t: String) { if (active && t.isNotBlank()) { add(Line.AGENT, t.take(600)); told = talk.size } }
+    fun agentSaid(t: String) { if (active && t.isNotBlank()) { caughtUp(); add(Line.AGENT, t.take(600)); told = talk.size } }
     /** Lo que le has dicho directamente a él. */
-    fun toAgent(t: String) { if (active) { add(Line.YOU, t); told = talk.size } }
+    fun toAgent(t: String) { if (active) { caughtUp(); add(Line.YOU, t); told = talk.size } }
     fun cancel() { question++; busy = false; open.clear() }
     /**
      * El modelo ya está contestando, aunque el texto llegue al final. Un rato por minuto OpenClaw entrega con unos segundos de retraso:
@@ -141,9 +145,14 @@ class FastVoice(
     }
     /** Lo hablado con la voz rápida que tu agente aún no sabe. */
     fun catchUp(words: String): String {
-        val l = talk.drop(told).filter { it.text !in words }; told = talk.size
+        val l = talk.drop(told).filter { it.text !in words }; caughtUp(kept = talk.size - told); missed += l.dropLast(6)
+        return written(l.takeLast(6))
+    }
+    /** Todo lo de esta llamada que tu agente no ha oído, para que entre en el resumen. */
+    fun untold() = written(missed + talk.drop(told))
+    private fun written(l: List<Line>): String {
         val (me, you) = if (Language.talk == "es") "Yo: " to "Tú: " else "Me: " to "You: "
-        return l.takeLast(6).joinToString(" ") { (if (it.who == Line.YOU) me else you) + it.text.take(200) }.replace('[', '(').replace(']', ')')
+        return l.joinToString(" ") { (if (it.who == Line.YOU) me else you) + it.text.take(200) }.replace('[', '(').replace(']', ')')
     }
 
     /** Una pregunta suelta para configurar la app: con el modelo de la charla o, si no hay, con el de tu agente. */

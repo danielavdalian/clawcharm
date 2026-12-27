@@ -10,7 +10,9 @@ import app.clawcharm.calls.ports.Mouth
 import app.clawcharm.calls.ports.OpenMic
 import app.clawcharm.calls.ports.Opening
 import app.clawcharm.calls.ports.PhoneEars
+import app.clawcharm.calls.ports.Playing
 import app.clawcharm.calls.ports.SoundRoute
+import app.clawcharm.calls.ports.Tone
 import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.shared.language.Language
@@ -40,19 +42,21 @@ class CallEngine(
         local = false; sttFails = 0; langOk = true; opened = false; everHeard = false
         voiceMs.fill(0); passedAt = now; down = UlawDown(); dots = false; pitch = Pitch(); door = NearGate()
         vad = Vad { timer.now }.also { it.strict(settings.hush(), 50) }
-        begun = false; away = false; measuring = false; known = settings.loud(); doorAt = now + 15_000; loudYet = false
+        begun = false; away = false; greeting = ""; measuring = false; known = settings.loud(); doorAt = now + 15_000; loudYet = false
         cuts = IntArray(3); falseCuts.clear(); softAt = -9999L; tailLag = 500; skip.clear(); backlog.clear(); phone.clear()
         clearTurn(); usedRaw = emptyList(); rawSeen = emptyList(); segEcho = false
         answer.begin(); resetAnswer()
         route = sound.route { vad.forget(); door.forget(); falseCuts.clear(); host.changed() }.also { it.open() }
         takeSound()
-        val g = gen
+        // Si te ha llamado ella, ya habéis descolgado.
+        askedAt = NEVER; call.ringing = call.reason.isNullOrBlank(); if (call.ringing) call.caption = calling(); call.moved = ::tones
+        val g = gen; still = false; if (call.ringing && settings.hush()) lookAround(); tones()
         timer.after(25_000) { if (g == gen && !begun) host.end(tr("No he podido hablar con tu OpenClaw. %s", agent.why).trim()) }
         linkChanged()
     }
     fun stop() {
         if (c?.ready == true) times.info("${vad.numbers()}; ${door.numbers()}; cortes: voz ${cuts[0]}, texto ${cuts[1]}, para nada ${cuts[2]}")
-        times.save(settings); gen++; closeEars(); phone.stop(); mic?.quit(); mic = null; resetAnswer()
+        times.save(settings); gen++; silence(); closeEars(); phone.stop(); mic?.quit(); mic = null; resetAnswer()
         sound.leave(); route?.close(); route = null
         timer.cancel(turn); timer.cancel(cut); timer.cancel(doubt); timer.cancel(busy); level = 0f; c = null
     }
@@ -76,7 +80,8 @@ class CallEngine(
     fun hush(on: Boolean) {
         val call = c ?: return
         settings.setHush(on); if (softPaused) resume(); falseCuts.clear(); door.forget(); clearTurn(); usedRaw = rawSeen
-        vad.strict(on, 100); if (!on) { call.note = ""; host.changed(); return }
+        // Mientras da tono ya se mide solo.
+        vad.strict(on, if (call.ringing) 50 else 100); if (on && call.ringing) lookAround(); if (!on || call.ringing) { call.note = ""; host.changed(); return }
         measuring = true; talking = false; answer.hold(true); note(tr("Un momento sin hablar: mido el ruido."), NOISE)
         val g = gen
         timer.after(2200) { if (g == gen && measuring) {
@@ -95,7 +100,7 @@ class CallEngine(
         val call = c ?: return
         if (!agent.connected) {
             earsId = null
-            if (call.ready) { call.ready = false; call.caption = tr("Se ha ido la conexión. La recupero.") }
+            if (call.ready) { call.ready = false; call.caption = tr("Se ha ido la conexión. La recupero."); tones() }
             if (begun && !away) { away = true; cutIn(30_000) } // puede avisar varias veces: cuenta desde la primera
             return
         }
@@ -109,12 +114,46 @@ class CallEngine(
         if (call.ready) return
         begun = true; if (!away) timer.cancel(cut)
         call.ready = true; call.caption = if (piped) tr("Habla cuando quieras. También puedes interrumpirme.") else tr("Te escucho.")
-        // Si te ha llamado ella, empieza ella.
-        if (call.reason?.isNotBlank() == true && !opened) { opened = true; call.caption = call.reason; call.phase = Mood.TALK; answer.feed("motivo", call.reason, true) }
-        host.changed(); listen()
+        // Empieza ella: con su saludo o, si te ha llamado, diciendo para qué.
+        if (!opened) { opened = true; val hi = if (call.reason.isNullOrBlank()) fast.greeting() else call.reason
+            if (hi.isBlank()) answered() else { if (call.ringing) { greeting = hi; fast.agentSaid(hi) }; call.caption = if (call.ringing) calling() else hi; call.phase = Mood.TALK; answer.feed("motivo", hi, true)
+                // El tono sigue hasta que se la oye. Si su voz no llega, no se queda sonando.
+                val g = gen; timer.after(8000) { if (g == gen && c?.ringing == true) answered() } } }
+        tones(); host.changed(); listen()
     }
-    /** Ya ha dicho por qué te llamaba. */
+    /** Ya ha saludado, o ha dicho por qué te llamaba. */
     private var opened = false
+    private var greeting = ""
+    private fun calling() = tr("Llamando a %s.", fast.agent)
+
+    // ---- Tonos: mientras contesta a la llamada y mientras piensa ----
+    private var tone: Tone? = null; private var playing: Playing? = null
+    @Volatile private var ringAt = 0L
+    /** Aún no suena nada: se escucha la habitación. */
+    @Volatile private var still = false
+    /** Para no hacer caso a la tele hay que conocerla antes de que contesten: el primer tono espera un segundo, como en una llamada de verdad, y el resto se mide entre tono y tono. */
+    private fun lookAround() { if (!sound.micAllowed) return; openMic(); if (tone != null) return; still = true; val g = gen; timer.after(1000) { if (g == gen) { still = false; tones() } } }
+    /** Cuándo acabaste de hablar. */
+    private var askedAt = NEVER
+    /** Hace sonar lo que toca en este momento. Se mira cada vez que ella cambia de hacer una cosa a otra. */
+    private fun tones() {
+        val call = c; val late = askedAt + THINKS - now
+        val want = when {
+            call == null -> null
+            call.ringing -> if (still) null else Tone.RING
+            !call.ready || call.phase != Mood.THINK && call.phase != Mood.WORK || settings.thinking() == CallSettings.SILENT -> null
+            // Si tarda, basta con algo más espaciado: solo dice que sigue ahí.
+            late > 0 -> Tone.THINK
+            else -> Tone.WAIT
+        }
+        if (want == Tone.THINK) { timer.cancel(slower); timer.after(late, slower) }
+        if (want == tone) return
+        playing?.stop(); tone = want; if (want == Tone.RING) ringAt = now; playing = want?.let(sound::tone)
+    }
+    private val slower = Runnable { tones() }
+    private fun silence() { c?.moved = {}; timer.cancel(slower); playing?.stop(); playing = null; tone = null }
+    /** Ha contestado: deja de dar tono y el micrófono empieza a contar. */
+    private fun answered() { val call = c ?: return; if (!call.ringing) return; call.ringing = false; synchronized(batch) { batch.reset() }; backlog.clear(); tones() }
     private fun note(s: String, by: String = "") { c?.let { it.note = s; it.noteBy = by }; host.changed() }
     fun muteChanged() {
         val muted = c?.muted == true
@@ -146,6 +185,8 @@ class CallEngine(
             timer.after(2000) { if (g == gen && (!local || piped)) openMic() } } } })
     }
     private fun frame(f: ShortArray) {
+        // Aún no ha contestado nadie. El tono tampoco debe contar como tu voz, ni como el ruido de la habitación.
+        if (c?.ringing == true) { level = 0f; doorAt += 20; if (still || Tones.betweenRings(now - ringAt)) vad.room(f); return }
         if (c?.muted != false) f.fill(0)
         if (vad.feed(f, talking)) { val on = vad.on; timer.post { voice(on) } }
         level = vad.level
@@ -267,7 +308,7 @@ class CallEngine(
             if (final) { rawSeen = emptyList(); usedRaw = emptyList(); segEcho = false }
             return
         }
-        if (call.muted || !call.ready || measuring) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
+        if (call.muted || call.ringing || !call.ready || measuring) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
         if (call.phase == Mood.TALK || now - answer.spokeAt < 1500) segEcho = true
         val changed = raw != rawSeen; rawSeen = raw
         var w = raw
@@ -324,8 +365,10 @@ class CallEngine(
         val ours = if (fast.on) agent.ours else agent.busy
         if (Words.isStop(t) && (wasTalk || ours || fast.busy)) return hushed(ours)
         times.turn(vad.lastVoice, now)
+        askedAt = now
         // Si tu agente está con algo tuyo, le sigues hablando a él. Si no, contesta la voz rápida.
         if (!fast.on) sayDirect(call, t) else if (ours) sayMore(t) else askFast(call, t)
+        if (settings.thinking() == CallSettings.SAID && !answer.sounding) answer.feed("oido${++turns}", Language.pack.heard[turns % 3], true)
     }
     /** «Para», «calla», «espera»: se calla y escucha, sin darle conversación. */
     private fun hushed(ours: Boolean) {
@@ -352,7 +395,7 @@ class CallEngine(
         if (mode == INTERRUPT) skipRun()
         if (mode != STEER) resetAnswer()
         call.phase = if (mode == STEER) Mood.WORK else Mood.THINK; call.caption = tr("Tú: %s", t); if (!piped) phone.stop()
-        val hint = if (hinted) "" else CallHint.of(pets.how()) + call.reason?.takeIf { it.isNotBlank() }?.let(CallHint::answering).orEmpty()
+        val hint = if (hinted) "" else CallHint.of(pets.how(), greeting = first(call)) + call.reason?.takeIf { it.isNotBlank() }?.let(CallHint::answering).orEmpty()
         hinted = true; firstSound = true; fast.toAgent(t); times.asked(now)
         agent.say(t, hint, mode)
         // Aquí no hay quien diga que está en ello: si tarda, lo dice la app, una vez, contando desde tu última frase.
@@ -381,9 +424,12 @@ class CallEngine(
     }
     private fun toAgent(t: String, mode: String?, before: String) {
         val call = c ?: return; handed = true
-        call.phase = if (agent.working) Mood.WORK else Mood.THINK; call.caption = tr("Tú: %s", t); if (!piped) phone.stop(); firstSound = true; hinted = true
-        times.asked(now); agent.say(t, CallHint.of(pets.how(), before), mode)
+        call.phase = if (agent.working) Mood.WORK else Mood.THINK; call.caption = tr("Tú: %s", t); if (!piped) phone.stop(); firstSound = true
+        val hi = if (hinted) null else first(call); hinted = true
+        times.asked(now); agent.say(t, CallHint.of(pets.how(), before, hi), mode)
     }
+    /** Con lo que ha saludado, para que tu agente sepa cómo ha empezado; null si te ha llamado él. */
+    private fun first(call: Call) = if (call.reason.isNullOrBlank()) greeting else null
 
     // ---- Cortarla al hablar ----
     private var softPaused = false; private var softAt = -9999L; private var sureVoice = false
@@ -462,13 +508,13 @@ class CallEngine(
         override val held get() = this@CallEngine.held
         override val paused get() = softPaused
         override fun begun(text: String) {
-            val call = c ?: return
+            val call = c ?: return; answered(); if (!measuring) vad.measured()
             talking = !softPaused && !measuring; call.phase = Mood.TALK; call.caption = text
             if (call.noteBy == Answer.VOICE) { call.note = ""; call.noteBy = "" }
             if (firstSound) { firstSound = false; times.sound(now); journal.log("primera voz tras tu turno: ${now - sentAt}; tras tu última palabra: ${now - vad.lastVoice}") }
             host.changed(); if (vad.on) voice(true) // ya estabas hablando: no arranca encima de ti
         }
-        override fun shown(text: String) { c?.let { it.phase = Mood.TALK; it.caption = text; host.changed() } }
+        override fun shown(text: String) { answered(); c?.let { it.phase = Mood.TALK; it.caption = text; host.changed() } }
         override fun silent() { talking = false }
         override fun finished() = this@CallEngine.finished()
         override fun note(s: String, by: String) = this@CallEngine.note(s, by)
@@ -478,9 +524,13 @@ class CallEngine(
         val call = c ?: return
         if (call.phase == Mood.IDLE) return
         answer.close()
-        call.phase = if (fast.on && agent.ours) (if (agent.working) Mood.WORK else Mood.THINK) else Mood.IDLE
+        // Ha dicho «un momento», o que te ha oído, y sigue con ello: aún no te toca.
+        call.phase = if (if (fast.on) agent.ours || fast.busy else agent.busy) (if (agent.working) Mood.WORK else Mood.THINK) else Mood.IDLE
         host.changed(); listen()
     }
 
-    private companion object { const val STEER = "steer"; const val INTERRUPT = "interrupt"; const val NOISE = "ruido" }
+    private companion object { const val STEER = "steer"; const val INTERRUPT = "interrupt"; const val NOISE = "ruido"
+        const val NEVER = -99_999L
+        /** Lo que se tarda en contestar normalmente. */
+        const val THINKS = 12_000L }
 }

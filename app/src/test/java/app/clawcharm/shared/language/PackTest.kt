@@ -13,4 +13,5 @@ class PackTest {
         assertTrue(en.promises("Sure, I'll send it.")); assertFalse(en.promises("I can explain it if you like, I'll keep it short."))
     }
     @Test fun `hay los mismos seis idiomas en todas partes`() = assertEquals(Language.CODES.toSet(), PACKS.keys)
+    @Test fun `todos los idiomas tienen los mismos saludos`() { for ((c, p) in PACKS) { assertEquals(c, 4, p.greet.size); assertEquals(c, 3, p.heard.size); assertEquals(c, 1, p.greet.count { "{agente}" in it }) } }
 }

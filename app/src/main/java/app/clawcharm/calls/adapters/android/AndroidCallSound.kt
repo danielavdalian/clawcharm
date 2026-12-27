@@ -5,18 +5,26 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaDataSource
 import android.media.MediaPlayer
+import android.media.VolumeShaper
 import android.os.Handler
 import android.os.Looper
+import app.clawcharm.BuildConfig
 import app.clawcharm.calls.domain.CallSettings
+import app.clawcharm.calls.domain.Tones
 import app.clawcharm.calls.ports.CallSound
 import app.clawcharm.calls.ports.OpenMic
+import app.clawcharm.calls.ports.Playing
 import app.clawcharm.calls.ports.SoundRoute
+import app.clawcharm.calls.ports.Tone
 import app.clawcharm.calls.ports.VoiceFile
 import app.clawcharm.calls.ports.VoiceLine
 import app.clawcharm.shared.language.tr
+import app.clawcharm.shared.testbench.TestBench
 
 class AndroidCallSound(private val app: Context, private val settings: CallSettings) : CallSound {
     private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -26,6 +34,28 @@ class AndroidCallSound(private val app: Context, private val settings: CallSetti
     override fun mic(each: (ShortArray) -> Unit, broken: () -> Unit): OpenMic = Mic(each, broken).also { it.start() }
     override fun route(moved: () -> Unit): SoundRoute = Route(app, settings, moved)
     override fun line(rate: Int, started: (String) -> Unit, written: () -> Unit, drained: () -> Unit): VoiceLine = Speaker(rate, attrs, started, written, drained).also { it.start() }
+
+    /** Va por el mismo sitio que su voz: así sale por la oreja o el altavoz, según toque, y el móvil sabe quitarlo de lo que oye el micrófono. */
+    override fun tone(t: Tone): Playing {
+        // Que falle un tono no debe cortar la llamada.
+        val track = runCatching {
+            val pcm = Tones.of(t)
+            AudioTrack.Builder().setAudioAttributes(attrs).setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2)
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(Tones.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .build().apply { write(pcm, 0, pcm.size); setLoopPoints(0, pcm.size, -1); play() }
+        }.getOrNull()
+        if (BuildConfig.PRUEBA) TestBench.tone(t.name, Tones.of(t))
+        return object : Playing {
+            private var over = false
+            override fun stop() {
+                if (over) return; over = true; if (BuildConfig.PRUEBA) TestBench.tone("", ShortArray(0))
+                val x = track ?: return
+                // Se apaga en un momento, para que no acabe con un chasquido.
+                runCatching { x.createVolumeShaper(VolumeShaper.Configuration.Builder().setDuration(FADE).setCurve(floatArrayOf(0f, 1f), floatArrayOf(1f, 0f)).build()).apply(VolumeShaper.Operation.PLAY) }
+                Handler(Looper.getMainLooper()).postDelayed({ runCatching { x.pause() }; x.release() }, FADE + 20)
+            }
+        }
+    }
 
     // ---- Altavoz compartido con otras apps ----
     private var asked: AudioFocusRequest? = null
@@ -62,4 +92,5 @@ class AndroidCallSound(private val app: Context, private val settings: CallSetti
         } catch (e: Exception) { Handler(Looper.getMainLooper()).post { if (!over) bad(tr("Sin voz: %s", e.message)) } }
         return f
     }
+    private companion object { const val FADE = 40L }
 }

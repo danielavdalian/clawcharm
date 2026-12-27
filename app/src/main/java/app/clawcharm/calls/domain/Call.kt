@@ -6,6 +6,11 @@ import app.clawcharm.shared.language.tr
 /** Una llamada en curso: lo que se ve en la pantalla. */
 class Call(val reason: String?, private val startedAt: Long) {
     var phase = Mood.IDLE
+        set(v) { if (field != v) { field = v; moved() } }
+    /** Ha cambiado lo que hace. */
+    var moved: () -> Unit = {}
+    /** Está dando tono: aún no te ha contestado. */
+    @Volatile var ringing = false
     var muted = false
     var ready = false
     /** El móvil no puede oírte: que no diga que escucha. */
@@ -16,6 +21,7 @@ class Call(val reason: String?, private val startedAt: Long) {
     /** Quién puso la nota, para que la quite solo quien la puso. */
     var noteBy = ""
     val label get() = when {
+        ringing -> tr("Llamando")
         !ready -> tr("Conectando")
         muted && phase == Mood.IDLE -> tr("Silenciada")
         deaf && phase == Mood.IDLE -> tr("No te oigo")

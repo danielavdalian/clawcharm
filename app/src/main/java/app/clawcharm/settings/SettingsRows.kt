@@ -56,7 +56,8 @@ class SettingsRows(private val a: MainActivity) {
         r.petRow(Part.LIGHT, tr("Quién contesta en las llamadas"), { call.modelName(petSettings.light()) }, R.drawable.i_call) { call.model() },
         r.petRow(Part.HOW, tr("Instrucciones para las llamadas"), { call.brief(petSettings.how()) }, R.drawable.i_list) { call.how() },
         r.petRow(Part.FAST, tr("Instrucciones para el modelo rápido"), { call.brief(petSettings.lightHow()) }, R.drawable.i_list) { call.lightHow() },
-        r.petRow(Part.TALK, tr("Idioma de la llamada"), { call.spoken(petSettings.talkLang()) }, R.drawable.i_globe) { call.talk() })
+        r.petRow(Part.TALK, tr("Idioma de la llamada"), { call.spoken(petSettings.talkLang()) }, R.drawable.i_globe) { call.talk() },
+        r.petRow(Part.GREET, tr("Saludo al contestar"), { call.greets(petSettings.greet()) }, R.drawable.i_call) { call.greet() })
 
     fun everyPet(): Array<View> = arrayOf(
         r.allRow(tr("Agente"), agents::agentName, R.drawable.i_chat) { agents.agent() },
@@ -64,7 +65,8 @@ class SettingsRows(private val a: MainActivity) {
         r.allRow(tr("Quién contesta en las llamadas"), { call.modelName(petSettings.light()) }, R.drawable.i_call) { call.model() },
         r.allRow(tr("Instrucciones para las llamadas"), { call.brief(petSettings.how()) }, R.drawable.i_list) { call.how() },
         r.allRow(tr("Instrucciones para el modelo rápido"), { call.brief(petSettings.lightHow()) }, R.drawable.i_list) { call.lightHow() },
-        r.allRow(tr("Idioma de la llamada"), { call.spoken(petSettings.talkLang()) }, R.drawable.i_globe) { call.talk() })
+        r.allRow(tr("Idioma de la llamada"), { call.spoken(petSettings.talkLang()) }, R.drawable.i_globe) { call.talk() },
+        r.allRow(tr("Saludo al contestar"), { call.greets(petSettings.greet()) }, R.drawable.i_call) { call.greet() })
 
     /** [aloud]: que tu agente conteste con audios. La fila sobra si ya lo hace. [line]: el canal de la app. */
     fun connection(host: () -> Unit, forget: () -> Unit, aloud: () -> Unit, line: ChannelCard): Array<View> = arrayOf(

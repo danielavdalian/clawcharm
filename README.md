@@ -73,7 +73,7 @@ A conversation that never ends keeps growing, and your agent reads it again with
 
 - It is a setting of your OpenClaw, and the app changes it only for this channel. It is off unless your OpenClaw already had one.
 - After that time, your next message starts the new conversation. The chat and your agent keep only the last few messages. What your agent has in its memory is not deleted.
-- A call does not start a new one: it continues the one you have, and counts as activity.
+- A call does not start a new one.
 
 The [plugin's own page](plugin/README.md) explains how to update it and how to go back. The channel is optional: without it, the app writes as if it were the web.
 
@@ -85,6 +85,9 @@ The [plugin's own page](plugin/README.md) explains how to update it and how to g
 
 Talk to your agent as on a phone call, and interrupt it whenever you like.
 
+- **It sounds like a call.** You hear it ringing until your agent picks up and greets you with its own voice. Choose one of the greetings, write yours or turn it off.
+- **No awkward silences.** When you stop talking, a soft sound tells you that it heard you and is thinking. It can also say so out loud, or keep quiet.
+- **Each call is a branch of the chat.** Your agent knows what you have written there, but what you say in the call stays out of it. When you hang up, your agent leaves a short summary in the chat: what you talked about, what it did and what is pending. If a task was still running, its result arrives there too. You need [the channel](#its-own-channel-in-openclaw) with plugin 1.2.0; without it, the call goes on in the chat's own conversation.
 - Use the earpiece, the speaker or headphones.
 - A fast model keeps the conversation going and hands tasks over to your agent. You can also talk directly to your agent, with nothing in between.
 - Software noise cancellation for when the TV is on.
@@ -109,7 +112,7 @@ You can write **call instructions** for your agent, and separate ones for the fa
 Start with the lobster, in the colour you like, or add your own pets.
 
 - Keep several, each with its own name.
-- Each pet can have its own agent, voice, call model, instructions and call language. Tap a pet and all of it changes with it.
+- Each pet can have its own agent, voice, call model, instructions, call language and greeting. Tap a pet and all of it changes with it.
 - Whatever you do not change comes from the general settings, in **Settings → General, for your pets**.
 - One picture for every state is enough. For one per state, upload a 1536 × 1024 PNG with a transparent background: 3 columns and 2 rows of 512 × 512.
 - Change all the pictures, change a single one or delete the pet.
@@ -164,7 +167,7 @@ Some options change your OpenClaw, such as creating an agent, choosing another v
 
 - Android 10 or later.
 - An OpenClaw Gateway your phone can reach. Developed against version 2026.12.15.
-- For buttons, photos, files, charts and automatic new conversations, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
+- For buttons, photos, files, charts, call summaries and automatic new conversations, the [Clawcharm channel](#its-own-channel-in-openclaw) in that OpenClaw. The app works without it.
 - Speech and language models are the ones configured in that OpenClaw. The app ships with no keys.
 
 ## Build

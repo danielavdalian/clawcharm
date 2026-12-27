@@ -16,10 +16,15 @@ interface CallSound {
     fun leave()
     /** Un altavoz para voz en crudo a esa velocidad. */
     fun line(rate: Int, started: (String) -> Unit, written: () -> Unit, drained: () -> Unit): VoiceLine
+    /** Un tono de la llamada, que suena una y otra vez hasta que se para. */
+    fun tone(t: Tone): Playing
     /** Para voces que solo llegan como archivo entero. [ready]: si puede empezar en cuanto esté preparado. */
     fun file(audio: ByteArray, ready: () -> Boolean, done: () -> Unit, bad: (String) -> Unit): VoiceFile
 }
 interface OpenMic { fun quit() }
+/** [RING]: esperando a que conteste. [THINK]: te ha oído y está pensando. [WAIT]: sigue con ello, y tarda. */
+enum class Tone { RING, THINK, WAIT }
+interface Playing { fun stop() }
 interface SoundRoute {
     val exits: List<Exit>
     val now: Exit?

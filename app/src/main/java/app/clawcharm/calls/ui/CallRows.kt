@@ -8,6 +8,8 @@ import app.clawcharm.R
 import app.clawcharm.agentBook
 import app.clawcharm.agents.domain.Models
 import app.clawcharm.callSettings
+import app.clawcharm.calls.domain.CallSettings
+import app.clawcharm.calls.domain.Greeting
 import app.clawcharm.calls.domain.Voices
 import app.clawcharm.conversation
 import app.clawcharm.fastVoice
@@ -135,6 +137,14 @@ class CallRows(private val r: Rows, private val voice: VoiceRows) {
         r.write(tr("Instrucciones para el modelo rápido"), tr("Solo cuando habla en nombre de %s: cómo te habla y qué debe pasarle siempre. Por ejemplo: usa frases muy cortas. Si te pregunto si algo está hecho o enviado, pásaselo para que lo compruebe.", r.who()), petSettings.lightHow(), tr("Guardar"), 4, PetSettings.HOW_MAX, r.like(Part.FAST)) { v -> r.keep { petSettings.setLightHow(v, it) } } }
 
     /** Cómo habla contigo en las llamadas. */
-    fun manner(): Array<View> = arrayOf(r.callRow(tr("Idioma de la llamada"), { spoken(petSettings.talkLang()) }, R.drawable.i_globe) { talk() })
+    fun manner(): Array<View> = arrayOf(r.callRow(tr("Idioma de la llamada"), { spoken(petSettings.talkLang()) }, R.drawable.i_globe) { talk() },
+        r.callRow(tr("Saludo al contestar"), { greets(petSettings.greet()) }, R.drawable.i_call) { greet() },
+        r.line(tr("Mientras piensa"), { thinks(callSettings.thinking()) }, R.drawable.i_vol) { r.pick(tr("Mientras piensa"), listOf("", CallSettings.SAID, CallSettings.SILENT), callSettings.thinking(), ::thinks) { callSettings.setThinking(it); r.redraw() } })
+    fun thinks(v: String) = when (v) { CallSettings.SAID -> tr("Dice que te ha oído, y un sonido suave"); CallSettings.SILENT -> tr("Silencio"); else -> tr("Un sonido suave") }
+    /** Lo que dice al contestar a tu llamada, en el idioma en que habla. */
+    fun greets(v: String) = if (v == Greeting.NONE) tr("Sin saludo") else "«${fastVoice.greeting(v)}»"
+    fun greet() { val now = petSettings.greet(); val own = Greeting.isOwn(now)
+        r.pick(tr("Saludo al contestar"), Greeting.all + (if (own) listOf(now) else emptyList()) + Greeting.NONE, now, ::greets, listOf(tr("Escribir el mío") to {
+            r.write(tr("Saludo al contestar"), tr("Es lo primero que oyes cuando la llamas. Escribe {agente} donde quieras que diga su nombre."), if (own) now else "", tr("Guardar"), 2, PHRASE) { v -> val s = v.replace(Regex("\\s+"), " "); if (s.isNotEmpty()) r.keep { petSettings.setGreet(s, it) } } }) + r.like(Part.GREET)) { v -> r.keep { petSettings.setGreet(v, it) } } }
     companion object { const val PHRASE = 120 }
 }

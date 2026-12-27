@@ -242,4 +242,15 @@ class ConversationTest {
         assertEquals(Attached.sent("envio-06", 1), l[1].id); assertEquals("", read(you("<file name=\"$doc\" mime=\"text/plain\">\npan\n</file>", "envio-07:user", both[0])).single().text)
         assertEquals("<file name=\"a\" mime=\"b\"> es mío", read(you("<file name=\"a\" mime=\"b\"> es mío", "envio-08:user")).single().text)
     }
+
+    @Test fun `el resumen de una llamada avisa una vez y se lee de la conversación`() {
+        line(); val p = JSONObject().put("id", "n1").put("sessionKey", K).put("note", "Llamada de 3:05\n\nHemos hablado del pan."); val n = net.owner.all("clawcharm.outbox").size
+        repeat(2) { talk.told(p) }; assertEquals(listOf(Triple(K, "Llamada de 3:05\n\nHemos hablado del pan.", true)), told); assertTrue(talk.unread); assertTrue(net.owner.all("clawcharm.outbox").size > n)
+        talk.told(p.put("id", "n2").put("sessionKey", "agent:luna:clawcharm:direct:owner")); assertEquals(2, told.size)
+    }
+    @Test fun `lo que se le recuerda a tu agente de las llamadas no se ve en tu mensaje`() {
+        val m = History.read(JSONArray().put(JSONObject().put("role", "user").put("content", "<call_notes note=\"x. y\">\nLlamada de 3:05\n\nPan [y] leche.\n</call_notes>\n\nHola"))
+            .put(JSONObject().put("role", "assistant").put("content", JSONArray().put(words("**Llamada de 3:05**\n\nHemos hablado del pan."))).put("provider", "openclaw").put("model", "delivery-mirror"))).messages
+        assertEquals(listOf("Hola", "**Llamada de 3:05**\n\nHemos hablado del pan."), m.map { it.text })
+    }
 }

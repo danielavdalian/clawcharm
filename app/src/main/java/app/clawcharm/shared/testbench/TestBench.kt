@@ -29,11 +29,14 @@ object TestBench {
         if (n++ % 3 == 0 && at >= voice.size) { val w = File(d, "mic.wav"); if (w.exists()) { val b = w.readBytes(); w.delete(); at = 0
             voice = ShortArray((b.size - 46) / 2) { (b[46 + it * 2].toInt() and 255 or (b[47 + it * 2].toInt() shl 8)).toShort() }; CallJournal.log("prueba: voz empieza") }
             gain = File(d, "eco").takeIf { it.exists() }?.readText()?.trim()?.toFloatOrNull() ?: 0f }
-        synchronized(eco) { for (i in f.indices) { val e = if (eco.isEmpty()) 0f else eco.poll()!! * gain
+        synchronized(eco) { for (i in f.indices) { val e = (if (eco.isEmpty()) 0f else eco.poll()!! * gain) + (if (tone.isEmpty()) 0f else tone[toneAt++ % tone.size] * gain)
             f[i] = (f[i] + (if (at < voice.size) voice[at++].toInt() else 0) + e).toInt().coerceIn(-32768, 32767).toShort() } }
         if (voice.isNotEmpty() && at >= voice.size) { voice = ShortArray(0); at = 0; CallJournal.log("prueba: voz acaba") }
     }
     fun echo(b: ByteArray, off: Int, len: Int, rate: Int) = synchronized(eco) { if (gain > 0) for (i in 0 until len / 2) { acc += MicFormat.RATE; if (acc >= rate) { acc -= rate
         eco += (b[off + i * 2].toInt() and 255 or (b[off + i * 2 + 1].toInt() shl 8)).toShort() } } }
     fun quiet() = synchronized(eco) { eco.clear() }
+    /** El tono que suena, que también se cuela por el micrófono de mentira. */
+    private var tone = ShortArray(0); private var toneAt = 0
+    fun tone(name: String, pcm: ShortArray) { synchronized(eco) { tone = pcm; toneAt = 0 }; CallJournal.log("prueba: tono ${name.ifEmpty { "no" }}") }
 }

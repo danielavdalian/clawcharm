@@ -16,6 +16,9 @@ class CallSettings(private val s: Store) {
     /** La última vez elegiste escuchar en la oreja. */
     fun ear() = s.yes("ear")
     fun setEar(v: Boolean) = s.put("ear" to v)
+    /** Qué se oye mientras piensa: vacío, un sonido; [SAID], además te dice que te ha oído; [SILENT], nada. */
+    fun thinking() = s.text("thinking")
+    fun setThinking(v: String) = s.put("thinking" to v)
     /** El modelo ligero que ya ha demostrado que sabe pasar los encargos. */
     fun lightOk() = s.text("lightok")
     fun setLightOk(v: String) = s.put("lightok" to v)
@@ -23,5 +26,5 @@ class CallSettings(private val s: Store) {
     fun took(step: String): Long? = (s.all["t_$step"] as? Long)?.takeIf { it > 0 }
     fun setTook(steps: Map<String, Long?>) = s.put(*steps.map { (k, v) -> "t_$k" to v }.toTypedArray())
 
-    companion object { const val PHONE = "phone" }
+    companion object { const val PHONE = "phone"; const val SAID = "said"; const val SILENT = "off" }
 }

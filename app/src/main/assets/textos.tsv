@@ -649,3 +649,15 @@ Subiendo: %s	Uploading: %s	Envoi : %s	Wird hochgeladen: %s	Caricamento: %s	A env
 Tu OpenClaw no encuentra ese archivo.	Your OpenClaw cannot find that file.	Ton OpenClaw ne trouve pas ce fichier.	Dein OpenClaw findet diese Datei nicht.	Il tuo OpenClaw non trova quel file.	O teu OpenClaw não encontra esse ficheiro.
 Volver	Back	Retour	Zurück	Indietro	Voltar
 «%s» pesa demasiado. El máximo es %s.	“%s” is too large. The limit is %s.	« %s » est trop lourd. La limite est de %s.	„%s“ ist zu groß. Das Maximum ist %s.	«%s» pesa troppo. Il massimo è %s.	«%s» pesa demasiado. O máximo é %s.
+Llamada %s	Call %s	Appel %s	Anruf %s	Chiamata %s	Chamada %s
+Llamada de %s	Call, %s	Appel de %s	Anruf, %s	Chiamata di %s	Chamada de %s
+Llamando	Calling	Appel en cours	Ruft an	Chiamata in corso	A chamar
+Llamando a %s.	Calling %s.	J'appelle %s.	%s wird angerufen.	Sto chiamando %s.	A chamar %s.
+Saludo al contestar	Greeting when it answers	Salutation en décrochant	Begrüßung beim Abheben	Saluto alla risposta	Saudação ao atender
+Mientras piensa	While it thinks	Pendant qu'il réfléchit	Während er nachdenkt	Mentre pensa	Enquanto pensa
+Dice que te ha oído, y un sonido suave	It says it heard you, then a soft sound	Il dit qu'il t'a entendu, puis un son doux	Er sagt, dass er dich gehört hat, dann ein leiser Ton	Dice che ti ha sentito, poi un suono leggero	Diz que te ouviu, e um som suave
+Un sonido suave	A soft sound	Un son doux	Ein leiser Ton	Un suono leggero	Um som suave
+Sin saludo	No greeting	Sans salutation	Keine Begrüßung	Nessun saluto	Sem saudação
+Escribir el mío	Write my own	Écrire la mienne	Eigene schreiben	Scrivi il mio	Escrever a minha
+Es lo primero que oyes cuando la llamas. Escribe {agente} donde quieras que diga su nombre.	It's the first thing you hear when you call. Write {agent} where you want it to say its name.	C'est la première chose que tu entends quand tu appelles. Écris {agent} là où tu veux qu'il dise son nom.	Das hörst du als Erstes, wenn du anrufst. Schreib {agent} dorthin, wo der Name gesagt werden soll.	È la prima cosa che senti quando chiami. Scrivi {agent} dove vuoi che dica il suo nome.	É a primeira coisa que ouves quando ligas. Escreve {agent} onde queres que diga o nome.
+Silencio	Silence	Silence	Stille	Silenzio	Silêncio

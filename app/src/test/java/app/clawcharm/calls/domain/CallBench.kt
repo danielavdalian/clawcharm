@@ -18,8 +18,10 @@ import app.clawcharm.calls.ports.Mouth
 import app.clawcharm.calls.ports.OpenMic
 import app.clawcharm.calls.ports.Opening
 import app.clawcharm.calls.ports.PhoneEars
+import app.clawcharm.calls.ports.Playing
 import app.clawcharm.calls.ports.SoundRoute
 import app.clawcharm.calls.ports.Spoken
+import app.clawcharm.calls.ports.Tone
 import app.clawcharm.calls.ports.VoiceFile
 import app.clawcharm.calls.ports.VoiceLine
 import kotlin.math.PI
@@ -27,9 +29,9 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Una llamada entera de mentira: el micrófono, el altavoz, quien transcribe, el modelo rápido y el agente, con un reloj que se mueve a mano. */
-class CallBench(light: Boolean = false, reason: String? = null, online: Boolean = true, vararg settings: Pair<String, Any?>) {
+class CallBench(light: Boolean = false, reason: String? = null, online: Boolean = true, /** Deja pasar un segundo al empezar. */ patient: Boolean = true, vararg settings: Pair<String, Any?>) {
     val timer = FakeTimer(); private val random = Random(3)
-    val pets = Pets("perpet" to true, *(if (light) emptyArray() else arrayOf<Pair<String, Any?>>("light" to Models.NONE)), *settings)
+    val pets = Pets("perpet" to true, *(if (light) emptyArray() else arrayOf<Pair<String, Any?>>("light" to Models.NONE)), "greet" to Greeting.NONE, *settings)
     val calls = CallSettings(pets.store); val journal = ArrayList<String>()
     private val book = AgentBook(pets.settings, AgentNotes(pets.store)).also { it.arrived(listOf(Agent("main", "Marina", "")), "main", ""); it.settle() }
     private val models = Models().also { it.arrived(listOf(ModelInfo("a", "uno-haiku-1", true)), "a") }
@@ -63,13 +65,15 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
     val fast = FastVoice(runner, book, models, pets.settings, calls, timer, log) {}
 
     // ---- Quien transcribe ----
+    /** Cuántos trozos con una voz clara le han llegado a quien transcribe. */
+    var clear = 0
     var opens = 0; var refuses = false; /** No contesta al abrirse. */ var silentEars = false; private var current = ""
     private val ears = object : Ears {
         override fun service() = "elevenlabs"
         override fun punctuates() = true
         override fun open(service: String, language: String?, done: (Opening) -> Unit) { opens++; if (silentEars) return
             if (refuses) return done(Opening.Refused("no", false)); current = "e$opens"; val id = current; done(Opening.Ready(id)); engine.earsReady(id) }
-        override fun send(id: String, ulaw: ByteArray) {}
+        override fun send(id: String, ulaw: ByteArray) { if (ulaw.any { (it.toInt().inv() and 0x7f) shr 4 >= 5 }) clear++ }
         override fun close(id: String) {}
     }
     var phoneListens = false
@@ -92,6 +96,12 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
     /** Lo que ha llegado a sonar entero. */
     val finished = ArrayList<String>()
     var held = false
+    /** El tono que suena ahora, y todos los que han sonado. */
+    var tone: Tone? = null; private set
+    val tones = ArrayList<Tone>()
+    /** Cuánto del tono se cuela por el micrófono, si el móvil no quita el eco. */
+    var leak = 0.0; private var toneAt = 0
+    private fun leaked(i: Int) = tone?.takeIf { leak > 0 }?.let { val p = Tones.of(it); p[(toneAt + i) % p.size] * leak } ?: 0.0
     private class Piece(val text: String, var left: Long)
     private inner class Out(val started: (String) -> Unit, val drained: () -> Unit) : VoiceLine {
         val q = ArrayDeque<Piece>(); var begun = false; var dead = false
@@ -112,12 +122,14 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
         override fun take(phoneListens: () -> Boolean, lost: () -> Unit, back: () -> Unit) { lose = lost; recover = back }
         override fun leave() {}
         override fun line(rate: Int, started: (String) -> Unit, written: () -> Unit, drained: () -> Unit): VoiceLine = Out(started, drained).also { out = it; held = false }
+        override fun tone(t: Tone): Playing { check(tone == null) { "suenan dos tonos a la vez" }; tone = t; toneAt = 0; tones += t; return object : Playing { var over = false; override fun stop() { if (!over) { over = true; tone = null } } } }
         override fun file(audio: ByteArray, ready: () -> Boolean, done: () -> Unit, bad: (String) -> Unit): VoiceFile = error("no hace falta")
     }
     var lose = {}; var recover = {}
-    /** Cada letra dura 60 ms. */
+    /** Cada letra dura 60 ms. [mute]: su voz no llega nunca. */
+    var mute = false
     private val mouth = object : Mouth { override val busy = false; override fun reset() {}
-        override fun speak(text: String, wanted: () -> Boolean, note: (String) -> Unit, done: (Spoken?, String) -> Unit) = timer.after(300) { if (wanted()) done(Spoken(ByteArray(text.length * 60 * 48), 24000, "eleven"), "") } }
+        override fun speak(text: String, wanted: () -> Boolean, note: (String) -> Unit, done: (Spoken?, String) -> Unit) = timer.after(300) { if (!mute && wanted()) done(Spoken(ByteArray(text.length * 60 * 48), 24000, "eleven"), "") } }
 
     // ---- La llamada ----
     var ended: String? = null
@@ -127,15 +139,16 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
         override fun end(why: String) { ended = why; stop() }
         override fun toggleMute() { call.muted = !call.muted; engine.muteChanged() }
     }, calls, pets.settings, timer, log)
-    init { fast.start(reason, emptyList()); engine.start(call); wait(1000) }
+    init { fast.start(reason, emptyList()); engine.start(call); if (patient) wait(1000) }
     fun stop() { engine.stop(); fast.stop() }
 
     private var n = 0
     /** Pasa el tiempo con ese volumen de voz delante del micrófono; con 0, solo el murmullo de la habitación. */
     fun wait(ms: Int, voice: Int = 0) = repeat(ms / 20) {
         timer.run(20); n++
-        each?.invoke(ShortArray(320) { i -> (random.nextInt(-40, 41) + if (voice == 0) 0.0 else sin(2 * PI * 140 * (n * 320 + i) / 16000) * voice).toInt().toShort() }); out?.tick()
+        each?.invoke(ShortArray(320) { i -> (random.nextInt(-40, 41) + leaked(i) + if (voice == 0) 0.0 else sin(2 * PI * 140 * (n * 320 + i) / 16000) * voice).toInt().toShort() }); toneAt += 320; out?.tick()
     }
+    fun until(what: () -> Boolean) { var left = 1000; while (!what()) { check(left-- > 0) { "no llega" }; wait(20) } }
     /** Dices una frase: el texto va llegando y, al callar, se cierra. */
     fun say(text: String, voice: Int = 5000) { val w = text.split(' ')
         for (i in 1..w.size) { wait(260, voice); if (i < w.size) partial(w.take(i).joinToString(" ")) }
