@@ -1,7 +1,6 @@
 package app.clawcharm.chat
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -27,23 +26,21 @@ class Clip(val id: String, val ms: Long, val at: String = "") {
     }
 }
 
-/** El mando de un audio: ponerlo, pararlo, ir a otro punto y ver por dónde va. [ms]: lo que dura, mientras no se haya abierto. [mine]: va en un globo tuyo, del color principal. */
+/** El mando de un audio: ponerlo, pararlo, ir a otro punto y ver por dónde va. [ms]: lo que dura, mientras no se haya abierto. */
 @android.annotation.SuppressLint("ViewConstructor")
-class ClipView(c: Context, private val key: String, private val ms: () -> Long, mine: Boolean = false, get: (done: (ByteArray?, String?) -> Unit) -> Unit) : LinearLayout(c) {
-    private val ink = if (mine) R.color.onprimary else R.color.primary
-    private val go = c.iconButton(R.drawable.i_play, tr("Escuchar"), ink, if (mine) R.color.primary else R.color.onprimary, 40) { NotePlayer.toggle(c, key, get) }
+class ClipView(c: Context, private val key: String, private val ms: () -> Long, get: (done: (ByteArray?, String?) -> Unit) -> Unit) : LinearLayout(c) {
+    private val go = c.iconButton(R.drawable.i_play, tr("Escuchar"), R.color.on, R.color.surface, 40) { NotePlayer.toggle(c, key, get) }
     private val bar = SeekBar(c).apply {
-        progressTintList = tint(c, ink); thumbTintList = tint(c, ink); progressBackgroundTintList = tint(c, if (mine) ink else R.color.outline); splitTrack = false
+        progressTintList = c.tint(R.color.on); thumbTintList = c.tint(R.color.on); progressBackgroundTintList = c.tint(R.color.outline); splitTrack = false
         contentDescription = tr("Por dónde va el audio")
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, v: Int, mine: Boolean) { if (mine) { NotePlayer.seek(key, v); show() } }
             override fun onStartTrackingTouch(s: SeekBar) {} ; override fun onStopTrackingTouch(s: SeekBar) {}
         })
     }
-    private val time = c.text("", 13f, if (mine) ink else R.color.onv).apply { maxLines = 1; fontFeatureSettings = "tnum" }
+    private val time = c.text("", 13f).apply { maxLines = 1; fontFeatureSettings = "tnum" }
     private val tick = Runnable { show() }
     private var icon = 0
-    private fun tint(c: Context, v: Int): ColorStateList = c.tint(v)
 
     init {
         gravity = Gravity.CENTER_VERTICAL

@@ -116,7 +116,7 @@ class Charts(private val c: Context, private val wide: Int) {
     private inner class Chart(private val f: Attached) : LinearLayout(c) {
         var closed = false
         private var web: Page? = null
-        private val say = c.text("", 14f).apply { gravity = android.view.Gravity.CENTER; minHeight = c.dp(96); setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12)); background = c.round(R.color.surface, 16) }
+        private val say = c.text("", 14f).apply { gravity = android.view.Gravity.CENTER; minHeight = c.dp(96); setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12)); background = c.round(R.color.container, 16) }
         private val room = FrameLayout(c)
         init {
             orientation = VERTICAL; layoutParams = LayoutParams(wide, WRAP)
@@ -209,7 +209,7 @@ class Charts(private val c: Context, private val wide: Int) {
         val TALLS = object : LinkedHashMap<String, Int>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Int>?) = size > 200 }
         const val HOME = "https://clawcharm.invalid/"; const val LIVE = 3; const val TALL = 2000; const val USED = 5000L
         fun FAILED() = tr("No se ha podido abrir el gráfico. Toca para probar otra vez.")
-        val COLORS = mapOf("surface" to R.color.highest, "card" to R.color.surface, "elevated" to R.color.lowest, "text" to R.color.on, "text-strong" to R.color.on, "muted" to R.color.onv,
+        val COLORS = mapOf("surface" to R.color.surface, "card" to R.color.container, "elevated" to R.color.high, "text" to R.color.on, "text-strong" to R.color.on, "muted" to R.color.onv,
             "border" to R.color.line, "border-strong" to R.color.outline, "accent" to R.color.primary, "accent-fill" to R.color.primary, "accent-fg" to R.color.onprimary)
     }
 }

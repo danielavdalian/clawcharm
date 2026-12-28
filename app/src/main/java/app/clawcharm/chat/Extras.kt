@@ -77,28 +77,31 @@ object Pictures {
     private fun open(b: ByteArray, most: Long) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(b))) { d, i, _ -> d.setTargetSampleSize(shrink(i.size.width, i.size.height, most)) }
 }
 
-/** Lo que tu agente añade a un mensaje: textos, botones, fotos y archivos. [wide]: lo ancho que puede ser. [whole]: lo mismo, para un gráfico. [pretty]: da formato a un texto. */
-class Extras(private val c: Context, private val wide: Int, whole: Int, private val pretty: (String) -> CharSequence) {
+/** Lo que tu agente añade a un mensaje: textos, botones, fotos y archivos. [whole]: lo ancho que es un gráfico. [pretty]: da formato a un texto. */
+class Extras(private val c: Context, whole: Int, private val pretty: (String) -> CharSequence) {
     private val charts = Charts(c, whole)
     /** Cambia cuando hay que volver a dibujarlo. */
     fun mark(m: Msg) = m.kept.joinToString { k -> "${k.id}/${conversation.chosen(k)}/${k.answer?.n}/${k.files.joinToString { it.id + it.at }}" }
 
-    fun of(k: Kept): List<View> = k.blocks.mapNotNull { b -> when (b.type) {
-        "text" -> c.text("", 16f, R.color.on).apply { text = pretty(b.text); maxWidth = wide; setTextIsSelectable(true); setLinkTextColor(c.getColor(R.color.primary)) }
-        "context" -> c.text("", 13f).apply { text = pretty(b.text); maxWidth = wide; setLinkTextColor(c.getColor(R.color.primary)) }
+    private fun most(wide: Int) = if (wide == MATCH) Int.MAX_VALUE else wide
+    /** [wide]: lo ancho que puede ser, o MATCH para todo lo que haya. */
+    fun of(k: Kept, wide: Int): List<View> = k.blocks.mapNotNull { b -> when (b.type) {
+        "text" -> c.text("", 16f, R.color.on).apply { text = pretty(b.text); maxWidth = most(wide); setTextIsSelectable(true); setLinkTextColor(c.getColor(R.color.primary)) }
+        "context" -> c.text("", 13f).apply { text = pretty(b.text); maxWidth = most(wide); setLinkTextColor(c.getColor(R.color.primary)) }
         "divider" -> View(c).apply { setBackgroundColor(c.getColor(R.color.line)); layoutParams = LinearLayout.LayoutParams(wide, c.dp(1)) }
-        "buttons" -> buttons(k, b.buttons)
+        "buttons" -> buttons(k, b.buttons, wide)
         else -> null
-    } } + k.files.mapNotNull { f -> when (f.kind) { "audio" -> null; "image" -> picture(f); "widget" -> charts.of(f); else -> file(f) } }
+    } } + k.files.mapNotNull { f -> when (f.kind) { "audio" -> null; "image" -> picture(f, wide); "widget" -> charts.of(f); else -> file(f, wide) } }
 
     /** Se contesta una vez: al elegir, los demás se apagan y el elegido queda marcado. Los enlaces siguen abiertos. */
-    private fun buttons(k: Kept, l: List<Choice>): View {
+    private fun buttons(k: Kept, l: List<Choice>, wide: Int): View {
         val now = conversation.chosen(k); val sent = k.answer != null
         val all = l.map { b ->
             val mine = now == b.n
             val s = if (!mine) b.label else if (sent) "✓ " + b.label else b.label + " …"
             val v: MaterialButton = if (b.style == "primary") c.main(s) { tap(k, b) } else if (b.style == "success") c.button(s) { tap(k, b) } else if (b.style == "danger") c.button(s, R.color.pc, R.color.onpc) { tap(k, b) } else c.tonal(s) { tap(k, b) }
-            v.apply { isEnabled = b.url.isNotEmpty() || now == null; if (mine) { contentDescription = if (sent) tr("Has elegido: %s", b.label) else tr("Enviando"); setTextColor(c.getColor(R.color.on)); backgroundTintList = c.tint(R.color.surface) } }
+            v.apply { isEnabled = b.url.isNotEmpty() || now == null; if (!isEnabled) backgroundTintList = c.tint(if (mine) R.color.highest else R.color.container)
+                if (mine) { contentDescription = if (sent) tr("Has elegido: %s", b.label) else tr("Enviando"); setTextColor(c.getColor(R.color.on)) } }
         }
         val side = all.size == 2 && l.all { it.label.length <= 12 }
         return (if (side) c.row(*all.map { it.weight() }.toTypedArray(), gap = 8) else c.column(*all.toTypedArray(), gap = 8)).apply { layoutParams = LinearLayout.LayoutParams(wide, WRAP) }
@@ -112,8 +115,8 @@ class Extras(private val c: Context, private val wide: Int, whole: Int, private 
     private val lost = LinkedHashMap<View, () -> Unit>()
     /** Vuelve a pedirlas: el historial acaba de llegar, así que ya hay conexión. */
     fun again() { val l = lost.values.toList(); lost.clear(); l.forEach { it() } }
-    private fun picture(f: Attached): View = ImageView(c).apply {
-        adjustViewBounds = true; maxHeight = c.dp(320); maxWidth = wide; minimumHeight = c.dp(96); minimumWidth = c.dp(96); background = c.round(R.color.sc, 16); clipToOutline = true; contentDescription = tr("Foto: %s", f.name)
+    private fun picture(f: Attached, wide: Int): View = ImageView(c).apply {
+        adjustViewBounds = true; maxHeight = c.dp(320); maxWidth = most(wide); minimumHeight = c.dp(96); minimumWidth = c.dp(96); background = c.round(R.color.sc, 16); clipToOutline = true; contentDescription = tr("Foto: %s", f.name)
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
         // Si ya se vio antes, ocupa desde el principio lo que va a ocupar.
         val key = "${f.id}/$wide"; Pictures.sizes[key]?.let { (w, h) -> minimumWidth = w; minimumHeight = h }
@@ -132,11 +135,11 @@ class Extras(private val c: Context, private val wide: Int, whole: Int, private 
     fun close() { viewer?.close(); viewer = null; lost.clear(); charts.close() }
     /** Los que ya has guardado, y dónde: volver a tocarlos los abre. */
     private val here = HashMap<String, Uri>()
-    private fun file(f: Attached): View {
+    private fun file(f: Attached, wide: Int): View {
         val sub = c.text("", 13f); val end = c.icon(R.drawable.i_save)
         fun show() { val done = f.id in here; sub.text = listOfNotNull(if (f.size > 0) weight(f.size) else null, if (done) tr("Toca para abrirlo") else tr("Toca para guardarlo")).joinToString(" · "); end.setImageResource(if (done) R.drawable.i_right else R.drawable.i_save) }
         show()
-        return c.item(f.name, sub, R.drawable.i_list, end = end) { here[f.id]?.let { if (open(it, f.mime)) return@item; here -= f.id }; save(f) { show() } }.apply { background = c.round(R.color.surface, 16); layoutParams = LinearLayout.LayoutParams(wide, WRAP) }
+        return c.item(f.name, sub, R.drawable.i_list, end = end) { here[f.id]?.let { if (open(it, f.mime)) return@item; here -= f.id }; save(f) { show() } }.apply { background = c.round(R.color.container, 16); layoutParams = LinearLayout.LayoutParams(wide, WRAP) }
     }
     /** Lo abre con la app que tengas para eso. Devuelve si sigue donde se guardó. */
     private fun open(at: Uri, mime: String): Boolean {

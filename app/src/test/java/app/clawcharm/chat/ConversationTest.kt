@@ -7,6 +7,7 @@ import app.clawcharm.agents.domain.Agent
 import app.clawcharm.agents.domain.AgentBook
 import app.clawcharm.agents.domain.AgentNotes
 import app.clawcharm.pets.domain.Mood
+import app.clawcharm.pets.domain.To
 import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.GwError
 import app.clawcharm.shared.openclaw.LinkSettings
@@ -41,17 +42,15 @@ class ConversationTest {
         repeat(2) { chat("main", "r1", 2, "final", "Hola") }
         assertEquals(listOf(Triple("main", "Hola", false)), told); assertEquals(listOf("Hola"), talk.messages.map { it.text }); assertTrue(talk.unread)
     }
-    @Test fun `lo de otra conversación avisa una vez, dice de cuál es y no entra en este chat`() {
-        val other = "agent:main:telegram:direct:123"
-        repeat(2) { chat(other, "r2", 1, "delta", "Ho") }; repeat(2) { chat(other, "r2", 2, "final", "Hola") }
-        assertEquals(listOf(Triple(other, "Hola", false)), told)
-        assertTrue(talk.messages.isEmpty()); assertFalse(talk.unread); assertFalse(talk.busy)
+    @Test fun `lo que hablas con tu agente en otro sitio ni entra en este chat ni avisa`() {
+        val others = listOf("agent:main:telegram:direct:123", "agent:main:whatsapp:direct:+34", "agent:main:dashboard:abc", "agent:main:telegram:group:-1", "agent:main:cron:diario", "agent:otro:telegram:direct:1")
+        for ((i, k) in others.withIndex()) { chat(k, "r$i", 1, "delta", "Ho"); chat(k, "r$i", 2, "final", "Hola"); final(k, "a$i", audio("a$i")) }
+        assertTrue(told.isEmpty()); assertTrue(talk.messages.isEmpty()); assertFalse(talk.unread); assertFalse(talk.busy)
+        // Tampoco con el canal puesto: la conversación de la web es otra.
+        line(); talk.follow(); chat("agent:main:main", "w1", 1, "final", "Hola"); chat(others[0], "w2", 1, "final", "Hola"); assertTrue(told.isEmpty())
+        chat(K, "w3", 1, "final", "Hola"); assertEquals(listOf(Triple(K, "Hola", false)), told)
     }
-    @Test fun `callan los grupos, las tareas internas, otros agentes y las respuestas vacías`() {
-        for ((i, k) in listOf("agent:main:telegram:group:-1", "agent:main:cron:diario", "agent:otro:telegram:direct:1").withIndex()) chat(k, "g$i", 1, "final", "Hola")
-        chat("agent:main:telegram:direct:123", "s1", 1, "final", "NO_REPLY"); chat("main", "s2", 1, "final", "HEARTBEAT_OK")
-        assertTrue(told.isEmpty()); assertTrue(talk.messages.isEmpty())
-    }
+    @Test fun `callan las respuestas vacías`() { chat("main", "s1", 1, "final", "NO_REPLY"); chat("main", "s2", 1, "final", "HEARTBEAT_OK"); assertTrue(told.isEmpty()); assertTrue(talk.messages.isEmpty()) }
 
     private fun audio(id: String, ms: Int = 0) = JSONObject().put("type", "audio").put("artifactId", id).put("url", "/api/chat/media/outgoing/x/y/full").put("mimeType", "audio/mpeg").apply { if (ms > 0) put("durationMs", ms) }
     private fun final(from: String, run: String, vararg blocks: JSONObject) = talk.event("chat", JSONObject().put("sessionKey", from).put("runId", run).put("seq", 9).put("state", "final")
@@ -62,7 +61,6 @@ class ConversationTest {
         chat("main", "r1", 1, "status", ""); final("main", "r1", words("Audio reply"), audio("a1", 65_000))
         val m = talk.messages.single(); assertEquals("", m.text); assertEquals("a1", m.clips.single().id); assertEquals(65_000L, m.clips.single().ms)
         assertEquals(1, told.size); assertTrue(told[0].second.endsWith("1:05")); assertTrue(talk.unread); assertFalse(talk.busy)
-        final("agent:main:telegram:direct:123", "r2", audio("a2")); assertEquals(2, told.size); assertEquals(1, talk.messages.size)
     }
     @Test fun `el texto que se estaba escribiendo recibe su audio`() {
         chat("main", "r1", 1, "delta", "Ho"); final("main", "r1", words("Hola"), audio("a1"), audio("a2"))
@@ -184,6 +182,17 @@ class ConversationTest {
         line(); net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray().put(card("m1", "Sí", "No").put("answer", JSONObject().put("n", 1).put("label", "No")))) }
         net.owner.answers["chat.history"] = { JSONObject().put("messages", JSONArray().put(JSONObject().put("role", "assistant").put("provider", "openclaw").put("model", "delivery-mirror").put("content", "¿Sigo?").put("timestamp", 40L))) }
         talk.loadHistory(); val k = talk.messages.single().kept.single(); assertEquals(1, talk.chosen(k)); assertEquals("¿Sigo?", talk.messages.single().text)
+    }
+    @Test fun `solo se sabe que el chat está vacío cuando llega el historial`() {
+        line(); assertFalse(talk.loaded)
+        net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray()) }
+        // Si se corta, se vuelve a pedir al conectar: todavía no se sabe nada.
+        net.owner.answers["chat.history"] = { GwError("CLOSED", "sin conexión", null, null) }; talk.loadHistory(); assertFalse(talk.loaded)
+        net.owner.answers["chat.history"] = { JSONObject().put("messages", JSONArray()) }; talk.loadHistory(); assertTrue(talk.loaded); assertTrue(talk.messages.isEmpty())
+        // Con otro agente, la conversación es otra.
+        pets.settings.setAgent("luna", To.HERE); net.owner.answers.remove("chat.history"); talk.follow(); assertFalse(talk.loaded)
+        // Un OpenClaw que no sabe contestar no deja el chat abriéndose para siempre.
+        net.owner.answers["chat.history"] = { GwError("INVALID_REQUEST", "no", null, null) }; talk.loadHistory(); assertTrue(talk.loaded)
     }
     @Test fun `un archivo llega a trozos`() {
         line(); val all = ByteArray(1000) { it.toByte() }; net.owner.answers["clawcharm.file"] = { p -> val o = p.getInt("offset"); JSONObject().put("size", all.size).put("data", java.util.Base64.getEncoder().encodeToString(all.copyOfRange(o, minOf(o + 300, all.size)))) }

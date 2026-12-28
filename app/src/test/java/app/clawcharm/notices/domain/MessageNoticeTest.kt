@@ -6,27 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageNoticeTest {
-    @Test fun `avisa de otras conversaciones del mismo agente, no de sus tareas internas`() {
-        assertTrue(MessageNotice.otherChat("agent:main:telegram:direct:123", "main"))
-        assertTrue(MessageNotice.otherChat("agent:main:dashboard:abc", "main"))
-        assertFalse(MessageNotice.otherChat("agent:otro:main", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:subagent:x", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:cron:diario", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:hook:gmail", "main"))
-        assertFalse(MessageNotice.otherChat("main", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:main", ""))
+    @Test fun `sabe de qué agente es una conversación`() { assertEquals("luna", MessageNotice.agentOf("agent:luna:clawcharm:direct:owner")); assertEquals("", MessageNotice.agentOf("main")) }
+    @Test fun `el aviso no lleva las marcas del formato`() {
+        assertEquals("Todavía no. Innovación ya tiene 3 * 4 fotos", MessageNotice.plain("Todavía no. **Innovación** ya tiene 3 * 4 fotos"))
+        assertEquals("Hoy\n• pan\n• usa ls -la", MessageNotice.plain("## Hoy\n- pan\n* usa `ls -la`"))
     }
-    @Test fun `no avisa de lo que contesta en grupos y canales`() {
-        assertFalse(MessageNotice.otherChat("agent:main:telegram:group:-100123:topic:42", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:whatsapp:group:120363@g.us", "main"))
-        assertFalse(MessageNotice.otherChat("agent:main:discord:channel:123:thread:9", "main"))
-    }
-    @Test fun `dice por qué app va cada conversación`() {
-        assertEquals("Telegram", MessageNotice.appOf("agent:main:telegram:direct:123"))
-        assertEquals("WhatsApp", MessageNotice.appOf("agent:main:whatsapp:direct:+34"))
-        assertEquals("", MessageNotice.appOf("agent:main:dashboard:abc")); assertEquals("", MessageNotice.appOf("main"))
-    }
-    @Test fun `lo de otra conversación avisa aunque tengas la app abierta o estés en una llamada`() {
+    @Test fun `lo de otro de tus agentes avisa aunque tengas la app abierta o estés en una llamada`() {
         assertTrue(MessageNotice.wanted(alerts = true, here = false, chatOpen = true, appOpen = true, inCall = true, mine = false, petShown = true))
         assertFalse(MessageNotice.wanted(alerts = false, here = false, chatOpen = false, appOpen = false, inCall = false, mine = false, petShown = false))
     }

@@ -16,3 +16,6 @@ internal fun pair(old: List<Msg>, new: List<Msg>): IntArray {
     for (i in new.lastIndex downTo same) { val k = (top downTo same).firstOrNull { old[it].like(new[i]) } ?: continue; out[i] = k; top = k - 1 }
     return out
 }
+
+/** Una conversación por estrenar: no hay nada o solo está la orden con la que la empezaste y el aviso de OpenClaw, que lleva un «✅». Si tu agente te saluda con sus palabras, eso ya es un mensaje. */
+internal fun untouched(l: List<Msg>) = l.isEmpty() || l.size <= 2 && l[0].mine && l[0].text.trim() in setOf("/new", "/reset") && l.drop(1).all { !it.mine && !it.local && it.kept.all { k -> k.blocks.isEmpty() && k.files.isEmpty() } && it.clips.isEmpty() && it.text.length < 80 && it.text.startsWith("✅") }

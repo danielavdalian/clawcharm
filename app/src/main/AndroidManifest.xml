@@ -45,7 +45,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 
         <activity android:name=".chat.ChatPage" android:exported="false"
-            android:theme="@style/Page" android:launchMode="singleTop" android:parentActivityName=".MainActivity"
+            android:theme="@style/Base" android:launchMode="singleTop" android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard" />
 

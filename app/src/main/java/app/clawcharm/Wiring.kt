@@ -107,11 +107,11 @@ private fun join() {
     if (works.begin(tr("Activar el canal de Clawcharm"))) works.ready(::go) else go()
 }
 val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, OpenClaw, channel, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
-/** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de dónde es si no es de este chat. */
+/** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de qué agente es si no es del de este chat. */
 private fun arrived(from: String, text: String, mine: Boolean) {
     val here = from == conversation.key
     if (!MessageNotice.wanted(linkSettings.alerts(), here, Screens.chat, Screens.main, calls.on, mine, petLook.shown())) return
-    Notif.message(app, from, if (here) "" else if (Channel.owns(from)) agentBook.find(MessageNotice.agentOf(from))?.label.orEmpty() else MessageNotice.appOf(from).ifEmpty { tr("Otro chat") }, text, MessageNotice.showsText(lockSettings.chatAsks(), lockSettings.noticeText()))
+    Notif.message(app, from, if (here) "" else agentBook.find(MessageNotice.agentOf(from))?.label.orEmpty(), MessageNotice.plain(text), MessageNotice.showsText(lockSettings.chatAsks(), lockSettings.noticeText()))
 }
 
 // ---- Llamadas ----

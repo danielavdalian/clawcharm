@@ -28,11 +28,16 @@ Your agent lives on top of your other apps.
 
 ### Chat
 
-Write to your agent, or talk to it. The pet, the widget and the notifications open the chat over what you are doing, without the keyboard. Swipe its header up, and it becomes a full screen of the app; what you were writing comes along.
+<p align="center">
+  <img src="docs/screenshots/chat.png" width="62%" alt="The greeting of a new chat, and a conversation in light colours with two buttons to answer">
+</p>
 
-- **Photos and files:** tap the paper clip to send up to 10 with a message. Your agent gets them as they are; only photos over 6 MB, or in a format such as HEIC, are turned into a JPEG it can see. To send any photo untouched, pick it from **Files**. The app only sees what you pick.
+Write to your agent, or talk to it. Only your messages have a bubble; what your agent says uses the full width. The pet, the widget and the notifications open the chat over what you are doing, without the keyboard. Swipe its header up or tap its name, and it becomes a full screen of the app; what you were writing comes along.
+
+- **Photos and files:** tap **+** to send up to 10 with a message. Your agent gets them as they are; only photos over 6 MB, or in a format such as HEIC, are turned into a JPEG it can see. To send any photo untouched, pick it from **Files**. The app only sees what you pick.
 - **Voice messages:** hold the microphone to record and release it to send. Slide up to lock it, so you can listen before sending; slide left to discard it. Your agent gets the audio itself, and you can play both your messages and its own.
 - **Voice replies:** OpenClaw ships with them turned off. After pairing, the app offers to turn them on, so that your agent answers a voice message with another one.
+- **Notifications:** only for what goes through Clawcharm. What your agent answers in other chats, such as Telegram or WhatsApp, stays there.
 
 ### Its own channel in OpenClaw
 

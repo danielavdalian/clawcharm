@@ -2,7 +2,6 @@ package app.clawcharm.chat
 
 import app.clawcharm.agents.domain.AgentBook
 import app.clawcharm.agents.ports.AgentSwitch
-import app.clawcharm.notices.domain.MessageNotice
 import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.pets.domain.To
@@ -42,7 +41,7 @@ class Conversation(
     /** Hay que volver a preguntar qué agentes hay. */
     private val reloadAgents: (then: () -> Unit) -> Unit,
     private val changed: () -> Unit,
-    /** Ha llegado un mensaje de tu agente, de esta conversación o de otra suya. [from]: el nombre completo de la conversación. [mine]: lo pediste desde este móvil. */
+    /** Ha llegado un mensaje de tu agente, de esta conversación o de la de otro de tus agentes en Clawcharm. [from]: el nombre completo de la conversación. [mine]: lo pediste desde este móvil. */
     private val arrived: (from: String, text: String, mine: Boolean) -> Unit = { _, _, _ -> },
 ) : AgentSwitch {
     lateinit var watcher: AgentWatcher
@@ -50,6 +49,8 @@ class Conversation(
     private val limited get() = net.limited
 
     val messages = mutableListOf<Msg>()
+    /** Ya se sabe qué hay en esta conversación: hasta entonces, que no haya mensajes no quiere decir que esté vacía. */
+    var loaded = false; private set
     var unread = false; private set
     var open = false
         set(v) { field = v; if (v) { unread = false; loadHistory() } else if (mood == Mood.ERR) mood = Mood.IDLE }
@@ -81,7 +82,7 @@ class Conversation(
     override fun follow() {
         if (calls() || base.isEmpty()) return
         val k = wanted(); if (k == key) return changed()
-        key = k; book.be(agentId); messages.clear(); pending.clear(); stored.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
+        key = k; loaded = false; book.be(agentId); messages.clear(); pending.clear(); stored.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
         missed = false; session = null; loadSession(); loadHistory(); watch(owner); watch(limited); reloadAgents {}; changed()
     }
     /** Se empieza o se deja de hablar por el canal. Si hay algo a medias, espera: cambiar de conversación lo perdería. */
@@ -102,7 +103,7 @@ class Conversation(
         if (old != null) { watched.remove(g); g.request("sessions.messages.unsubscribe", JSONObject().put("key", old)) }
         if (k != null) { watched[g] = k; g.request("sessions.messages.subscribe", JSONObject().put("key", k)) }
     }
-    fun reset() { messages.clear(); stored.clear(); pressing.clear(); unread = false; mood = Mood.IDLE; run = null }
+    fun reset() { loaded = false; messages.clear(); stored.clear(); pressing.clear(); unread = false; mood = Mood.IDLE; run = null }
 
     // ---- Su modelo ----
     /** El modelo que firmó la última respuesta de tu agente. */
@@ -148,8 +149,11 @@ class Conversation(
             read(g, k) }
     }
     private fun read(g: Wire, k: String) {
-        g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", LAST)) { r, _ ->
-            if (r == null || k != key) return@request
+        g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", LAST)) { r, e ->
+            if (k != key) return@request
+            // Si se ha cortado, se vuelve a pedir al conectar.
+            if (r == null) { if (e?.code != "CLOSED" && !loaded) { loaded = true; changed() }; return@request }
+            loaded = true
             val running = r.optJSONObject("sessionInfo")?.optBoolean("hasActiveRun") == true
             if (!running && run != null && timer.now - lastEventAt > 5000) { run = null; mood = Mood.IDLE }
             if (run != null || pending.isNotEmpty()) { missed = true; changed(); return@request } // no pisar lo que está llegando
@@ -174,13 +178,11 @@ class Conversation(
 
     /** [name]: «chat», lo que contesta; «agent», lo que hace. */
     fun event(name: String, p: JSONObject) {
-        val from = p.optString("sessionKey"); val here = from == key
-        if (!here && !(name == "chat" && MessageNotice.otherChat(from, agentId))) return
+        // Lo que hablas con tu agente en otro sitio, como Telegram, es de allí: ni entra en este chat ni avisa.
+        if (p.optString("sessionKey") != key) return
         val run = p.optString("runId"); val seq = p.optInt("seq", -1); val k = "$name$run"
         // Propietario y limitada reciben lo mismo: cada paso se aplica una sola vez.
         if (seq >= 0) { if (seq <= (seen[k] ?: -1)) return; seen[k] = seq }
-        // Lo de otras conversaciones no entra en este chat: solo avisa.
-        if (!here) { if (p.optString("state") == "final") p.optJSONObject("message").let { m -> val c = History.clipsIn(m); brief(History.answer(m, c), c, emptyList()) }.takeIf { it.isNotEmpty() }?.let { arrived(from, it, false) }; return }
         lastEventAt = timer.now
         if (name == "chat") answers(run, p) else works(run, p)
     }

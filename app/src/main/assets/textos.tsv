@@ -74,7 +74,14 @@ Resumen del día	Today's summary	Résumé du jour	Tagesüberblick	Riepilogo del 
 Escribe a tu agente	Write to your agent	Écris à ton agent	Schreib deinem Agenten	Scrivi al tuo agente	Escreve ao teu agente
 Abrir el chat	Open the chat	Ouvrir le chat	Chat öffnen	Apri la chat	Abrir o chat
 Parar	Stop	Arrêter	Stopp	Ferma	Parar
-Escríbele algo para empezar.	Write something to get started.	Écris quelque chose pour commencer.	Schreib etwas, um zu beginnen.	Scrivi qualcosa per iniziare.	Escreve algo para começar.
+Feliz lunes	Happy Monday	Bon lundi	Schönen Montag	Buon lunedì	Boa segunda-feira
+Feliz martes	Happy Tuesday	Bon mardi	Schönen Dienstag	Buon martedì	Boa terça-feira
+Feliz miércoles	Happy Wednesday	Bon mercredi	Schönen Mittwoch	Buon mercoledì	Boa quarta-feira
+Feliz jueves	Happy Thursday	Bon jeudi	Schönen Donnerstag	Buon giovedì	Boa quinta-feira
+Feliz viernes	Happy Friday	Bon vendredi	Schönen Freitag	Buon venerdì	Boa sexta-feira
+Feliz sábado	Happy Saturday	Bon samedi	Schönen Samstag	Buon sabato	Bom sábado
+Feliz domingo	Happy Sunday	Bon dimanche	Schönen Sonntag	Buona domenica	Bom domingo
+¿En qué te ayudo?	How can I help?	Comment puis-je t'aider ?	Wobei kann ich dir helfen?	Come posso aiutarti?	Em que te ajudo?
 Abriendo la conversación.	Opening the conversation.	Ouverture de la conversation.	Unterhaltung wird geöffnet.	Apro la conversazione.	A abrir a conversa.
 Conectando con tu agente.	Connecting to your agent.	Connexion à ton agent.	Verbinde mit deinem Agenten.	Mi collego al tuo agente.	A ligar ao teu agente.
 Conectando	Connecting	Connexion	Verbinde	Connessione	A ligar
@@ -532,7 +539,6 @@ Solo en las llamadas de esta app: cómo te habla y qué debe comprobar. Por ejem
 Se crea en tu OpenClaw con sus propias instrucciones y su propia memoria, y pasas a hablar con él en esta app. Los demás siguen igual y puedes volver a ellos en Mascota, en Agente.	It is created in your OpenClaw with its own instructions and memory, and this app switches to it. The others stay as they are, and you can go back to them in Pet, under Agent.	Il est créé dans ton OpenClaw avec ses propres instructions et sa mémoire, et cette app passe à lui. Les autres ne changent pas et tu peux y revenir dans Mascotte, sous Agent.	Er wird in deinem OpenClaw mit eigenen Anweisungen und eigenem Gedächtnis erstellt, und diese App wechselt zu ihm. Die anderen bleiben gleich, und du kannst unter Maskottchen, Agent zu ihnen zurück.	Viene creato nel tuo OpenClaw con istruzioni e memoria proprie, e questa app passa a lui. Gli altri restano uguali e puoi tornarci in Mascotte, in Agente.	É criado no teu OpenClaw com as suas próprias instruções e memória, e esta app passa a usá-lo. Os outros ficam iguais e podes voltar a eles em Mascote, em Agente.
 Mensajes de %s	Messages from %s	Messages de %s	Nachrichten von %s	Messaggi di %s	Mensagens de %s
 Nuevo mensaje	New message	Nouveau message	Neue Nachricht	Nuovo messaggio	Nova mensagem
-Otro chat	Other chat	Autre chat	Anderer Chat	Altra chat	Outro chat
 Mostrar el mensaje en los avisos	Show the message in notifications	Afficher le message dans les notifications	Nachricht in Benachrichtigungen anzeigen	Mostra il messaggio nelle notifiche	Mostrar a mensagem nas notificações
 Se podrá leer sin poner la huella y, según tu móvil, también con la pantalla bloqueada.	It can be read without the fingerprint and, depending on your phone, also on the lock screen.	On pourra le lire sans l'empreinte et, selon ton téléphone, aussi sur l'écran verrouillé.	Sie ist dann ohne Fingerabdruck lesbar und je nach Handy auch auf dem Sperrbildschirm.	Si potrà leggere senza impronta e, a seconda del telefono, anche con lo schermo bloccato.	Poderá ser lida sem a impressão digital e, dependendo do telemóvel, também com o ecrã bloqueado.
 Grabar un audio	Record a voice message	Enregistrer un audio	Sprachnachricht aufnehmen	Registra un audio	Gravar um áudio

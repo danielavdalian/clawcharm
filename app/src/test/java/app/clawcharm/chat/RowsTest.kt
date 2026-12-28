@@ -10,6 +10,14 @@ class RowsTest {
     private fun it(t: String, at: Long = 0) = Msg(false, t, at = at)
     private fun pairs(old: List<Msg>, new: List<Msg>) = pair(old, new).toList()
 
+    @Test fun `recién empezada con una orden, está por estrenar`() {
+        val ok = it("✅ New session started.")
+        // Así lo guarda el canal: el aviso, junto a la orden a la que contesta.
+        fun kept(vararg f: Attached) = Msg(false, ok.text, kept = listOf(Kept("a", "k", 1, ok.text, "r", "/new", false, emptyList(), f.toList(), null)))
+        assertTrue(untouched(listOf(you("/new"), kept()))); assertFalse(untouched(listOf(you("/new"), kept(Attached("f", "a.txt", "file", "text/plain", 1)))))
+        for (l in listOf(emptyList(), listOf(you("/new"), ok), listOf(you("/reset "), ok), listOf(you("/new")))) assertTrue(untouched(l))
+        for (l in listOf(listOf(you("Hola")), listOf(ok), listOf(you("/new"), it("Hola, ¿qué hacemos?")), listOf(you("/new"), ok, you("Hola")), listOf(you("/new ayúdame"), ok), listOf(you("/new"), Msg(false, "✅", local = true)))) assertFalse(untouched(l))
+    }
     @Test fun `el mismo historial leído otra vez no cambia nada`() {
         fun read() = listOf(you("Hola", 1), it("Uno", 2), you("Hola", 3), it("Uno", 4))
         assertEquals(listOf(0, 1, 2, 3), pairs(read(), read()))
