@@ -99,30 +99,14 @@ class Channel(
     var renewing = false; private set(v) { field = v; changed() }
     /** La configuración de tu OpenClaw, leída por la conexión de propietario para esto o para otra cosa. */
     fun know(cfg: JSONObject) { val r = Renewal.read(cfg); if (r != renewal) { renewal = r; changed() } }
-    /** [done]: lo que hace falta para cambiarla sin pisar a nadie, o por qué no se ha podido leer. */
-    private fun config(done: (String?, GwError?) -> Unit) = net.owner.request("config.get") { r, e -> val c = r?.config(); if (c != null) know(c); done(if (c != null) r.optString("hash") else null, e) }
-    fun readRenewal(done: () -> Unit) = config { _, _ -> done() }
+    private val config = ConfigChange(net, timer)
+    fun readRenewal(done: () -> Unit) = config.read { cfg, _, _ -> if (cfg != null) know(cfg); done() }
     /** Solo se llama si lo has elegido, con la conexión de propietario abierta. [done]: null si ya está, o por qué no. */
     fun renew(to: Renewal, done: (String?) -> Unit) {
         if (renewing) return
         renewing = true
-        fun over(why: String?) { renewing = false; done(why) }
-        // La respuesta puede perderse con el cambio hecho: antes de decir nada, se mira.
-        fun check(before: String, left: Int, e: GwError?, again: () -> Unit) { config { hash, _ -> when {
-            hash != null && renewal == to -> over(null)
-            hash != null && hash != before && e != null -> again()
-            left > 0 && (hash == null || e == null) -> timer.after(2000) { check(before, left - 1, e, again) }
-            // Sin poder mirarlo, no se da por bueno lo de antes.
-            else -> { if (hash == null) renewal = null; over(e?.message.orEmpty()) }
-        } } }
-        fun go(tries: Int) { config { hash, e -> when {
-            hash == null -> over(e?.message.orEmpty())
-            renewal == to -> over(null)
-            else -> net.owner.request("config.patch", JSONObject().put("raw", to.patch().toString()).put("baseHash", hash), 120_000) { _, x ->
-                // Alguien ha cambiado la configuración a la vez: se lee otra vez y se repite, una sola vez.
-                check(hash, 5, x) { if (tries > 0) go(tries - 1) else over(x?.message.orEmpty()) } }
-        } } }
-        go(1)
+        // Sin poder mirarlo, no se da por bueno lo de antes.
+        config.make(to.patch(), 5, { know(it); renewal == to }) { why, blind -> if (blind) renewal = null; renewing = false; done(why) }
     }
 
     /** Has cambiado lo que pide el botón Resumen. */

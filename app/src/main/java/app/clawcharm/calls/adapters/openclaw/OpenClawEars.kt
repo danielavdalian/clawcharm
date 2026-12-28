@@ -11,6 +11,7 @@ import org.json.JSONObject
 class OpenClawEars(private val voices: Voices) : Ears {
     private val gw get() = OpenClaw.owner
     override fun service() = voices.ears()
+    override fun apart() = voices.apart(voices.ears())
     override fun punctuates() = voices.ears() == Voices.ELEVEN
     override fun open(service: String, language: String?, done: (Opening) -> Unit) = Transcription.open(gw, service, language, 15_000) { o, e ->
         done(when {

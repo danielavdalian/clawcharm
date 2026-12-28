@@ -19,6 +19,7 @@ import app.clawcharm.petSettings
 import app.clawcharm.pets.domain.Part
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.pets.domain.To
+import app.clawcharm.settings.HearCard
 import app.clawcharm.settings.Rows
 import app.clawcharm.shared.design.Check
 import app.clawcharm.shared.design.MATCH
@@ -137,7 +138,8 @@ class CallRows(private val r: Rows, private val voice: VoiceRows) {
         r.write(tr("Instrucciones para el modelo rápido"), tr("Solo cuando habla en nombre de %s: cómo te habla y qué debe pasarle siempre. Por ejemplo: usa frases muy cortas. Si te pregunto si algo está hecho o enviado, pásaselo para que lo compruebe.", r.who()), petSettings.lightHow(), tr("Guardar"), 4, PetSettings.HOW_MAX, r.like(Part.FAST)) { v -> r.keep { petSettings.setLightHow(v, it) } } }
 
     /** Cómo habla contigo en las llamadas. */
-    fun manner(): Array<View> = arrayOf(r.callRow(tr("Idioma de la llamada"), { spoken(petSettings.talkLang()) }, R.drawable.i_globe) { talk() },
+    fun manner(hear: HearCard): Array<View> = arrayOf(r.callRow(tr("Idioma de la llamada"), { spoken(petSettings.talkLang()) }, R.drawable.i_globe) { talk() },
+        r.onlyIf({ hear.useful }, r.line(tr("Idioma al escucharte"), hear::value, R.drawable.i_mic) { hear.ask() }),
         r.callRow(tr("Saludo al contestar"), { greets(petSettings.greet()) }, R.drawable.i_call) { greet() },
         r.line(tr("Mientras piensa"), { thinks(callSettings.thinking()) }, R.drawable.i_vol) { r.pick(tr("Mientras piensa"), listOf("", CallSettings.SAID, CallSettings.SILENT), callSettings.thinking(), ::thinks) { callSettings.setThinking(it); r.redraw() } })
     fun thinks(v: String) = when (v) { CallSettings.SAID -> tr("Dice que te ha oído, y un sonido suave"); CallSettings.SILENT -> tr("Silencio"); else -> tr("Un sonido suave") }

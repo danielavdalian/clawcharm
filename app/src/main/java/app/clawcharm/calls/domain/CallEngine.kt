@@ -39,7 +39,7 @@ class CallEngine(
     // ---- Ciclo ----
     fun start(call: Call) {
         c = call; gen++; hinted = false; handed = false; told = false; busyDue = false; times = CallTimings(journal)
-        local = false; sttFails = 0; langOk = true; opened = false; everHeard = false
+        local = false; sttFails = 0; langOk = true; strange = 0; opened = false; everHeard = false
         voiceMs.fill(0); passedAt = now; down = UlawDown(); dots = false; pitch = Pitch(); door = NearGate()
         vad = Vad { timer.now }.also { it.strict(settings.hush(), 50) }
         begun = false; away = false; greeting = ""; measuring = false; known = settings.loud(); doorAt = now + 15_000; loudYet = false
@@ -309,6 +309,8 @@ class CallEngine(
             return
         }
         if (call.muted || call.ringing || !call.ready || measuring) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
+        // Tu móvil sabe en qué idioma hablas; quien transcribe en tu OpenClaw, no siempre.
+        if (!local && !ears.apart() && !Language.writes(text)) { if (final) misheard(call, raw.size); return }
         if (call.phase == Mood.TALK || now - answer.spokeAt < 1500) segEcho = true
         val changed = raw != rawSeen; rawSeen = raw
         var w = raw
@@ -335,6 +337,18 @@ class CallEngine(
         call.caption = tr("Tú: %s", turnText()); host.changed()
         if (t.any { it in ".?!" }) dots = true
         timer.cancel(turn); timer.after(40, turn)
+    }
+
+    /** Las veces que te han entendido en otro idioma en esta llamada. */
+    private var strange = 0
+    /** Ha llegado en un alfabeto que no es el tuyo: eso no lo has dicho, y nadie debe contestar a ello. Se te pide que lo repitas y, si vuelve a pasar, te escucha el móvil. */
+    private fun misheard(call: Call, words: Int) {
+        val hers = (segEcho || call.phase == Mood.TALK || now - answer.spokeAt < 1500) && !softPaused && now - softAt >= 2500
+        journal.log("otro alfabeto: $words palabras${if (hers) ", mientras hablaba ella" else ""}"); segmentLost()
+        if (hers) return
+        strange++
+        if (call.phase == Mood.IDLE && turnText().isEmpty()) { val s = Language.pack.again; call.phase = Mood.TALK; call.caption = s; answer.feed("repite${++turns}", s, true); host.changed() }
+        if (strange >= 2 && phone.able) { closeEars(); goLocal(tr("Quien pasa tu voz a texto no acierta con tu idioma. Te escucha el móvil.")) }
     }
 
     /** Texto sin voz que lo explique: quien transcribe a veces se inventa frases con el silencio, la tele o un golpe. */

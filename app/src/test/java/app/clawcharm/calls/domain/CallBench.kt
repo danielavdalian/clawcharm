@@ -71,14 +71,16 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
     private val ears = object : Ears {
         override fun service() = "elevenlabs"
         override fun punctuates() = true
+        override fun apart() = earsApart
         override fun open(service: String, language: String?, done: (Opening) -> Unit) { opens++; if (silentEars) return
             if (refuses) return done(Opening.Refused("no", false)); current = "e$opens"; val id = current; done(Opening.Ready(id)); engine.earsReady(id) }
         override fun send(id: String, ulaw: ByteArray) { if (ulaw.any { (it.toInt().inv() and 0x7f) shr 4 >= 5 }) clear++ }
         override fun close(id: String) {}
     }
-    var phoneListens = false
+    var phoneListens = false; var phoneAble = true; /** Quien transcribe espera otro idioma a propósito. */ var earsApart = false
     private val phone = object : PhoneEars {
         override val piped = true
+        override val able get() = phoneAble
         override fun choose(host: PhoneEars.Host) {}
         override fun listen() { phoneListens = true }
         override fun stop() { phoneListens = false }

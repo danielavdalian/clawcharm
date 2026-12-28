@@ -14,6 +14,7 @@ import app.clawcharm.calls.adapters.android.AndroidPhoneEars
 import app.clawcharm.calls.adapters.android.CallJournal
 import app.clawcharm.calls.adapters.openclaw.CallBranch
 import app.clawcharm.calls.adapters.openclaw.ConversationLine
+import app.clawcharm.calls.adapters.openclaw.HearingLanguage
 import app.clawcharm.calls.adapters.openclaw.OpenClawEars
 import app.clawcharm.calls.adapters.openclaw.OpenClawMouth
 import app.clawcharm.calls.adapters.openclaw.OpenClawRunner
@@ -49,6 +50,7 @@ import app.clawcharm.shared.Changes
 import app.clawcharm.shared.language.LanguageLoader
 import app.clawcharm.shared.language.tr
 import app.clawcharm.shared.openclaw.Channel
+import app.clawcharm.shared.openclaw.ConfigChange
 import app.clawcharm.shared.openclaw.Gw
 import app.clawcharm.shared.openclaw.Link
 import app.clawcharm.shared.openclaw.LinkSettings
@@ -116,7 +118,8 @@ private fun arrived(from: String, text: String, mine: Boolean) {
 private val ownVoices by lazy { StoredOwnVoices(store) }
 val voices by lazy { Voices(petSettings, callSettings, ownVoices) { conversation.agentId } }
 private val agentIds get() = (agentBook.all.map { it.id } + conversation.agentId).distinct().filter { it.isNotEmpty() }
-val voiceDesk by lazy { OpenClawVoices(voices, ownVoices, petSettings, timer, { agentIds }, read = { agentDesk.readAsks(it, agentIds); channel.know(it) }, changed = Changes::tell) }
+val voiceDesk by lazy { OpenClawVoices(voices, ownVoices, petSettings, timer, { agentIds }, read = { agentDesk.readAsks(it, agentIds); channel.know(it); hearing.know(it) }, changed = Changes::tell) }
+val hearing by lazy { HearingLanguage(voices, ConfigChange(OpenClaw, timer), Changes::tell) }
 private val runner by lazy { OpenClawRunner(timer) { agentDesk.load(OpenClaw.owner, it) } }
 val fastVoice: FastVoice by lazy { FastVoice(runner, agentBook, models, petSettings, callSettings, timer, CallJournal) { calls.tell(it) } }
 val modelRace by lazy { ModelRace(runner, fastVoice, agentBook, models, petSettings, callSettings, timer) { OpenClaw.tidy(); Changes.tell() } }

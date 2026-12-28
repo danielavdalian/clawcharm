@@ -16,6 +16,9 @@ class AppSettings(private val s: Store) {
     /** Has dicho que ahora no quieres que tu agente te conteste con audios: no se vuelve a ofrecer en Inicio. */
     fun noAloud() = s.yes("noaloud")
     fun setNoAloud(v: Boolean) = s.put("noaloud" to v)
+    /** Lo mismo con decir en qué idioma hablas, para cada servicio e idioma. */
+    fun noTongue(key: String) = key in s.text("notongue").split(' ')
+    fun setNoTongue(key: String) = s.put("notongue" to (s.text("notongue").split(' ').filter { it.isNotEmpty() } + key).distinct().joinToString(" "))
     /** Lo mismo con el canal. */
     fun noChannel() = s.yes("nochannel")
     fun setNoChannel(v: Boolean) = s.put("nochannel" to v)

@@ -37,6 +37,7 @@ class AndroidPhoneEars(private val app: Context, private val timer: Timer, priva
     @Volatile private var pouring = false
 
     override val piped get() = engines.getOrNull(engine)?.piped == true
+    override val able get() = engines().isNotEmpty()
     override fun choose(host: PhoneEars.Host) { this.host = host; engines = engines(); engine = 0; misses = 0 }
     override fun send(frame: ShortArray) { while (!pipe.offer(frame)) pipe.poll() }
     override fun clear() = pipe.clear()

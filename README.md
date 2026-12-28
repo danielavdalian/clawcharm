@@ -102,6 +102,8 @@ Talk to your agent as on a phone call, and interrupt it whenever you like.
 
 The Call screen shows who listens, who answers, who does the task and which voice speaks. Tap a step to change it. The options come from what your OpenClaw has configured. If you have several pets, the app asks whether the change is only for the one you are using or for all of them.
 
+**Your language.** OpenClaw does not pass the language of the call to the service that transcribes it, so that service guesses it, and sometimes gets it wrong. The app notices and offers to set it in your OpenClaw, in whichever language you speak: ElevenLabs, Deepgram, OpenAI and xAI accept it. It asks for your fingerprint first, applies to everything that service transcribes live, and can be undone in the Call tab. If a service expects another language, the app uses a different one or the phone's own recogniser. And if your words arrive in an alphabet you do not use, they never reach your agent: it asks you to repeat them and, the second time, the phone listens instead. If you speak a language the app does not have, set it in your OpenClaw or add it to your phone's languages, and it is accepted as is.
+
 You can write **call instructions** for your agent, and separate ones for the fast model that speaks for it. For example: "if I ask whether something was sent, hand it over so it gets checked".
 
 ### Your own pets

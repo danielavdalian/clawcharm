@@ -2,6 +2,7 @@ package app.clawcharm.shared.language
 
 import android.content.Context
 import android.content.res.Resources
+import android.icu.util.ULocale
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.shared.AppSettings
 import app.clawcharm.shared.design.size
@@ -10,7 +11,8 @@ import app.clawcharm.shared.design.size
 class LanguageLoader(private val c: Context, private val app: AppSettings, private val pets: PetSettings) {
     fun load() {
         val l = Resources.getSystem().configuration.locales
-        Language.use(app.uiLang(), pets.talkLang(), (0 until l.size()).map { l[it] }, ::read)
+        val phone = (0 until l.size()).map { l[it] }
+        Language.use(app.uiLang(), pets.talkLang(), phone, phone.map { ULocale.addLikelySubtags(ULocale.forLocale(it)).script }.toSet(), ::read)
     }
     private fun <T> lines(f: (Sequence<List<String>>) -> T): T = c.assets.open("textos.tsv").bufferedReader().useLines { l -> f(l.map { it.split('\t') }) }
     private fun read(code: String): Map<String, String> = lines { all ->

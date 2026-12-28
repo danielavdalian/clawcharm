@@ -6,6 +6,8 @@ interface Ears {
     fun service(): String?
     /** Ese servicio pone punto al final de las frases: si falta, la frase va por la mitad. */
     fun punctuates(): Boolean
+    /** Ese servicio espera a propósito un idioma que no es el de la llamada. */
+    fun apart(): Boolean
     /** [language]: null para que lo adivine. */
     fun open(service: String, language: String?, done: (Opening) -> Unit)
     fun send(id: String, ulaw: ByteArray)
@@ -21,6 +23,8 @@ sealed interface Opening {
 
 /** El reconocimiento de voz del propio móvil, para cuando tu OpenClaw no puede escuchar. */
 interface PhoneEars {
+    /** Este móvil tiene con qué reconocer la voz. */
+    val able: Boolean
     /** Acepta el audio de la llamada en continuo; si no, solo escucha por turnos y con su propio micrófono. */
     val piped: Boolean
     /** Mira qué reconocedores hay y se prepara con el mejor. */

@@ -7,6 +7,9 @@ class CallSettings(private val s: Store) {
     /** Quién escucha: vacío, automático; [PHONE], el móvil; si no, un servicio de tu OpenClaw. */
     fun ears() = s.text("ears")
     fun setEars(v: String) = s.put("ears" to v)
+    /** El idioma que cada servicio tenía puesto en tu OpenClaw la última vez que se miró. Se guarda para saberlo antes de que empiece la llamada. */
+    fun tongues() = s.text("tongues")
+    fun setTongues(v: String) = s.put("tongues" to v)
     /** Ignorar la tele y el ruido. */
     fun hush() = s.yes("hush")
     fun setHush(v: Boolean) = s.put("hush" to v)

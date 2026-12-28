@@ -181,4 +181,26 @@ class CallEngineTest {
     @Test fun `si vuelve antes, sigue`() { val b = CallBench(); b.agent.connected = false; b.engine.linkChanged(); b.wait(5000); b.agent.connected = true; b.engine.linkChanged(); assertTrue(b.call.ready); b.wait(40000); assertEquals(null, b.ended) }
     @Test fun `otra app se queda el sonido y luego lo devuelve`() { val b = CallBench(); b.lose(); assertTrue(b.call.muted); b.recover(); assertFalse(b.call.muted) }
     @Test fun `tras colgar no pasa nada más`() { val b = CallBench(); b.wait(600, 5000); b.partial("Hola"); b.stop(); b.wait(5000); assertEquals(0, b.agent.orders.size); assertEquals(0, b.sounded.size) }
+
+    // ---- Quien transcribe cree oír otro idioma ----
+    /** Cuántas veces ha pedido que lo repitas. Lo dice en dos frases, y cada una suena por su lado. */
+    private fun CallBench.asked() = sounded.count { it == "Perdona, no te he entendido." }
+    @Test fun `lo que llega en otro alfabeto no se contesta, y se pide que lo repitas`() {
+        val b = CallBench(); b.say("Привет, как дела?"); assertEquals(0, b.agent.orders.size); assertEquals(b.sounded.toString(), 1, b.asked()); assertFalse(b.phoneListens); assertFalse("Привет" in b.call.caption)
+        b.wait(4000); b.say("Apunta que mañana voy al médico."); assertEquals(listOf("Apunta que mañana voy al médico."), b.agent.orders.map { it.text })
+    }
+    @Test fun `si vuelve a pasar, te escucha el móvil`() {
+        val b = CallBench(); b.say("Привет, как дела?"); b.wait(5000); b.say("Привет, как дела?"); assertTrue(b.phoneListens); assertTrue(b.call.ready); assertEquals(0, b.agent.orders.size); assertEquals(b.sounded.toString(), 2, b.asked())
+        // Sin reconocedor en el móvil, mejor alguien que falla a veces que nadie.
+        val c = CallBench(); c.phoneAble = false; repeat(3) { c.say("Привет, как дела?"); c.wait(5000) }; assertFalse(c.phoneListens); c.say("Busca un vuelo a Roma."); assertEquals(1, c.agent.orders.size)
+    }
+    @Test fun `un nombre en otras letras no estropea la frase, y lo que ya iba bien no se pierde`() {
+        val b = CallBench(); b.say("Mándale un mensaje a Иван ahora."); assertEquals(1, b.agent.orders.size); assertEquals(0, b.asked())
+        val c = CallBench(); c.wait(900, 5000); c.partial("Busca un vuelo a Roma."); c.wait(300, 5000); c.final("Буска ун вуэло"); c.wait(3000); assertEquals(listOf("Busca un vuelo a Roma."), c.agent.orders.map { it.text }); assertEquals(0, c.asked())
+    }
+    @Test fun `si en tu OpenClaw han puesto otro idioma, lo que llega vale`() { val b = CallBench(); b.earsApart = true; b.say("Привет, как дела?"); assertEquals(listOf("Привет, как дела?"), b.agent.orders.map { it.text }); assertEquals(0, b.asked()) }
+    @Test fun `con el micro silenciado, o si era su propia voz, no dice nada`() {
+        val b = CallBench(); b.call.muted = true; b.engine.muteChanged(); b.final("Привет, как дела?"); b.wait(2000); assertEquals(0, b.asked())
+        val c = CallBench(); c.say("Busca un vuelo a Roma."); c.agent.busy = false; c.engine.heard("r1", "Ya lo tengo mirado y sale a las ocho de la tarde.", true); c.until { c.speaking }; repeat(3) { c.final("Привет, как дела?"); c.wait(200) }; assertTrue(c.speaking); assertEquals(0, c.asked()); assertFalse(c.phoneListens)
+    }
 }

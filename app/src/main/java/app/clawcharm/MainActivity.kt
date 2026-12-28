@@ -35,6 +35,7 @@ import app.clawcharm.pets.domain.To
 import app.clawcharm.pets.ui.PetScreen
 import app.clawcharm.settings.AloudCard
 import app.clawcharm.settings.ChannelCard
+import app.clawcharm.settings.HearCard
 import app.clawcharm.settings.Permissions
 import app.clawcharm.settings.SettingsRows
 import app.clawcharm.shared.Changes
@@ -80,6 +81,7 @@ class MainActivity : Activity() {
     private lateinit var perms: Permissions
     private lateinit var aloud: AloudCard
     private lateinit var line: ChannelCard
+    private lateinit var hear: HearCard
     private lateinit var pet: PetScreen
     private lateinit var wish: EditText
     private lateinit var nav: BottomNavigationView
@@ -89,7 +91,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        set = SettingsRows(this); pet = PetScreen(this, set); pairing = PairingCard(this) { set.language() }; perms = Permissions(this); aloud = AloudCard(this, set); line = ChannelCard(this, set)
+        set = SettingsRows(this); pet = PetScreen(this, set); pairing = PairingCard(this) { set.language() }; perms = Permissions(this); aloud = AloudCard(this, set); line = ChannelCard(this, set); hear = HearCard(this, set)
         voice = text("", 14f); speed = text("", 14f)
         val list = listOf(home(), calls(), pet.view(), prefs()); panes = list
         nav = BottomNavigationView(this).apply { labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
@@ -141,11 +143,11 @@ class MainActivity : Activity() {
             row(callBtn.weight(1.35f, dp(88)), tonal(tr("Chat"), R.drawable.i_chat, 88, 28) { startActivity(ChatPage.intent(this)) }.apply { contentDescription = tr("Abrir el chat") }.weight(1f, dp(88)), gap = 8),
             card(tr("Configúrala con tus palabras"), tr("Di qué quieres cambiar de la app o qué quieres conectar a tu OpenClaw. Verás los cambios antes de aplicarlos."), ask, go),
             group(set.alerts(true)), gap = 16)
-        return pane("", hero, pairing.view, perms.view, line.view, aloud.view, tools)
+        return pane("", hero, pairing.view, perms.view, line.view, hear.view, aloud.view, tools)
     }
 
     private fun calls() = pane(tr("Así va una llamada"), set.call.whose().apply { setPadding(dp(4), 0, dp(4), 0) },
-        set.call.waits(), set.call.steps(), column(voice, speed, set.call.times(), set.call.outside(), gap = 6).apply { setPadding(dp(4), 0, dp(4), 0) }, group(*set.call.manner()))
+        set.call.waits(), set.call.steps(), column(voice, speed, set.call.times(), set.call.outside(), gap = 6).apply { setPadding(dp(4), 0, dp(4), 0) }, group(*set.call.manner(hear)))
 
     private fun prefs() = pane(tr("Ajustes"),
         section(tr("Conexión"), *set.connection(pairing::editHost, pairing::forget, aloud::ask, line)),
@@ -176,6 +178,7 @@ class MainActivity : Activity() {
             !voices.known -> tr("Comprobaré la voz al conectar.")
             voices.ears() != null -> ""
             callSettings.ears() == CallSettings.PHONE -> ""
+            voices.hearer != null -> tr("Te escucha el propio móvil, porque %s espera que hables en otro idioma.", voices.hearer?.label)
             else -> tr("De momento te escucha el propio móvil. Si añades a tu OpenClaw un servicio que transcriba en directo, por ejemplo ElevenLabs, lo usará él solo.")
         }
         voice.visibility = if (voice.text.isEmpty()) View.GONE else View.VISIBLE
@@ -184,7 +187,7 @@ class MainActivity : Activity() {
         tools.visibility = if (OpenClaw.paired) View.VISIBLE else View.GONE
         if (!OpenClaw.paired && tab != 0) go(0)
         if ((nav.visibility == View.VISIBLE) != OpenClaw.paired) nav.requestLayout()
-        line.refresh(); aloud.refresh(); if (pairing.refresh()) refresh()
+        line.refresh(); hear.refresh(); aloud.refresh(); if (pairing.refresh()) refresh()
         // Primera conexión: el canal ya funciona, así que se abre el chat.
         if (front && joined) { joined = false; startActivity(ChatPage.intent(this, Pairing.fresh)) }
     }
@@ -206,7 +209,7 @@ class MainActivity : Activity() {
 
     private fun teach() = Gate.open(this, tr("Enseñarle a llamarte"), Sit.SET, ok = {
         val e = OpenClaw.unlock(); if (e != null) toast(e) else { conversation.send(AgentRequests.lesson(if (channel.on) channel.caller else "")); startActivity(ChatPage.intent(this, true)) } }, no = {})
-    fun refresh() { perms.refresh(); line.refresh(); aloud.refresh(); set.refresh(); pet.refresh() }
+    fun refresh() { perms.refresh(); line.refresh(); hear.refresh(); aloud.refresh(); set.refresh(); pet.refresh() }
 
     fun togglePet() {
         if (!Settings.canDrawOverlays(this)) { toast(tr("Primero permite que se muestre sobre otras apps.")); return }

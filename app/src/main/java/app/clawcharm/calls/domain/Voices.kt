@@ -3,6 +3,8 @@ package app.clawcharm.calls.domain
 import app.clawcharm.agents.domain.Models
 import app.clawcharm.calls.ports.OwnVoices
 import app.clawcharm.pets.domain.PetSettings
+import app.clawcharm.shared.language.Language
+import java.util.Locale
 
 /** Un servicio de voz o de transcripción que tu OpenClaw tiene listo. */
 class VoiceService(val id: String, val label: String, val voices: List<String>, val model: String = "")
@@ -47,7 +49,7 @@ class Voices(private val pets: PetSettings, private val calls: CallSettings, pri
     var speaks = false
     /** No puede contestarte con audios. De fábrica viene así. */
     val mute get() = aloud.isNotEmpty() && (aloud == "off" || !speaks)
-    fun reset() { known = false; aloud = ""; speaks = false; talk = ""; talkServices = emptyList(); models = emptyList(); listeners = emptyList() }
+    fun reset() { known = false; aloud = ""; speaks = false; talk = ""; talkServices = emptyList(); models = emptyList(); listeners = emptyList(); tongues = null }
 
     // ---- Qué voz ----
     /** El servicio de las llamadas, el único al que se le puede pedir una voz concreta. */
@@ -86,10 +88,33 @@ class Voices(private val pets: PetSettings, private val calls: CallSettings, pri
         val want = calls.ears(); if (want == CallSettings.PHONE) return null
         return if (listeners.any { it.id == want }) want else earsAuto()
     }
-    fun earsAuto() = listeners.map { it.id }.let { l -> if (ELEVEN in l) ELEVEN else l.firstOrNull() }
+    /** Quien espera otro idioma entendería mal todo lo que digas: antes escucha otro, o el móvil, que siempre sabe cuál es. */
+    fun earsAuto() = best(listeners.map { it.id }.filter { tongue(it) != Tongue.OTHER })
+    private fun best(l: List<String>) = if (ELEVEN in l) ELEVEN else l.firstOrNull()
+    /** El servicio de tu OpenClaw que te escucharía si supiera tu idioma, o null si has elegido el móvil o no hay ninguno. */
+    val hearer: VoiceService? get() { val want = calls.ears(); if (want == CallSettings.PHONE) return null
+        val id = want.takeIf { w -> listeners.any { it.id == w } } ?: best(listeners.map { it.id }); return listeners.firstOrNull { it.id == id } }
+
+    // ---- En qué idioma espera que hables ----
+    /** [GUESSES]: nadie se lo ha dicho. [KNOWS]: es el de tus llamadas, o uno que la app no tiene y has puesto tú. [OTHER]: es de los de la app, pero no el de tus llamadas. */
+    enum class Tongue { GUESSES, KNOWS, OTHER }
+    /** El de cada servicio al que se le puede decir; vacío, ninguno. null: aún no se ha mirado. */
+    var tongues: Map<String, String>?
+        get() = calls.tongues().takeIf { it.isNotEmpty() }?.split(' ')?.associate { it.substringBefore('=') to it.substringAfter('=') }
+        set(v) = calls.setTongues(v.orEmpty().entries.joinToString(" ") { "${it.key}=${it.value}" })
+    /** Se mira cada vez: el idioma de las llamadas puede ser otro con cada mascota. null: no se sabe, o no se le puede decir. */
+    fun tongue(service: String?): Tongue? { val v = tongues?.get(service) ?: return null; val code = ours(v)
+        // La app solo habla seis idiomas: si allí hay otro, o si no se sabe cuál hablas, quien lo puso lo sabe mejor.
+        return if (v.isEmpty()) Tongue.GUESSES else if (code == null || code == Language.talk || !Language.sure) Tongue.KNOWS else Tongue.OTHER }
+    /** En tu OpenClaw han puesto uno que no es el de las llamadas: lo que llegue de él está bien, aunque sea en otro alfabeto. */
+    fun apart(service: String?) = tongues?.get(service).orEmpty().let { it.isNotEmpty() && ours(it) != Language.talk }
+    /** Cuál es de los de la app: «es», «es-MX» y «spa» son el mismo. */
+    private fun ours(v: String): String? { val main = v.lowercase().split('-', '_')[0]; return Language.CODES.firstOrNull { it == main || Locale(it).isO3Language == main } }
 
     companion object {
         const val TALK = "talk"; const val TTS = "tts"; const val ELEVEN = "elevenlabs"
+        /** Que lo detecte él. */
+        const val AUTO = "auto"
         /** «eleven_flash_v2_5» se lee «Flash v2.5». */
         fun nice(model: String) = model.substringAfterLast('/').removePrefix("eleven_").replace(Regex("(\\d)[_-](\\d)"), "$1.$2").split('_', '-').joinToString(" ") { if (Regex("v\\d.*").matches(it)) it else it.replaceFirstChar(Char::uppercase) }
     }
