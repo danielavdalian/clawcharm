@@ -9,7 +9,7 @@ It is optional. Without it, the app keeps working and writes as if it were the w
 
 ## Install
 
-You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later, and your agent needs 3.13.0 or later to know if you answered its call. Version 1.3.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
+You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later, and your agent needs 3.13.0 or later to know if you answered its call. Version 1.4.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
 
 1. Save a copy of your configuration. `openclaw config file` prints where it is.
 
@@ -143,6 +143,12 @@ It waits until you answer, decline or do not pick up, and tells your agent which
 - If you have several phones, they all ring until you answer or decline on one.
 - If your agent only sees the tools in a list of yours (`tools.allow`), add `clawcharm_call` to it.
 
+## Older messages
+
+When a new conversation starts, after the time you chose or with `/new`, OpenClaw shows only the last messages of the one before, or none, but it keeps them all. The app reads the rest with OpenClaw's own `chat.history`, which needs to know next to which message. The plugin tells it that, with `clawcharm.earlier`: it answers with the name of a message, never its text, and only for this channel's chat and the phones in the two lists.
+
+Your agent does not get those messages back. What it has in front of it is still only the new conversation.
+
 ## What it changes in your configuration
 
 - `channels.clawcharm`: the two lists.
@@ -163,6 +169,7 @@ OpenClaw only offers to make someone the owner while approving a chat (`openclaw
 - OpenClaw makes large photos smaller before it sends them. The chat shows that copy, and Download gets the original: the same bytes, with everything the camera saved, such as the place. The channel reads it with the agent's own permissions and keeps up to 250 MB of originals; then the oldest ones go. If it cannot tell which file a photo came from, or the original is over 25 MB, Download gets the copy and the app says so. For this you need Clawcharm 3.10.2.
 - What you say in a call goes through OpenClaw's own `chat.send`, not through this channel. A call does not start a new conversation after the time you chose.
 - An app older than 3.12.0 talks in the chat's own conversation, without a summary.
+- Reading older conversations needs Clawcharm 3.15.0 or later and plugin 1.4.0. It goes back as far as OpenClaw keeps the messages, and up to 60 days for files.
 - With an app older than 3.13.0, your agent only knows that the phone rings when it calls you, and nothing stops it at night.
 - While your agent works on something you asked for, the summary asked for without fingerprint waits for its turn.
 

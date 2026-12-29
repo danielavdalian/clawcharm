@@ -69,7 +69,7 @@ class ChannelCard(private val a: MainActivity, private val set: SettingsRows) {
     private fun pickRenewal() {
         val now = channel.renewal ?: return a.toast(tr("Aún no he podido preguntar a tu OpenClaw.")); val l = (Renewal.CHOICES + now).distinct()
         a.choose(tr("Conversación nueva automática"), l.map(::name), l.indexOf(now), listOf(
-            tr("Así tu agente no arrastra una conversación sin fin. Pasado ese tiempo, tu siguiente mensaje empieza una nueva, y el chat y tu agente se quedan solo con los últimos mensajes. Lo que tenga en su memoria no se borra."),
+            tr("Así tu agente no arrastra una conversación sin fin. Pasado ese tiempo, tu siguiente mensaje empieza una nueva, y tu agente se queda solo con los últimos mensajes. Lo anterior sigue en el chat, más arriba, y lo que tenga en su memoria no se borra."),
             tr("Es un ajuste de tu OpenClaw. Vale para todos tus agentes y móviles en este canal; Telegram y los demás siguen igual.")).joinToString("\n\n")) { i ->
             if (l[i] != now) set.work(tr("Conversación nueva automática")) { end -> channel.renew(l[i]) { why -> end.with(if (why == null) tr("Listo. %s.", name(l[i])) else tr("Tu OpenClaw no lo ha cambiado: %s", why), why == null) } } }
     }
@@ -84,11 +84,10 @@ class ChannelCard(private val a: MainActivity, private val set: SettingsRows) {
         tr("Es un complemento que se instala en el equipo de tu OpenClaw, no desde la app. Con él, tu agente distingue la app de la web y puede mandarte botones."),
         tr("Allí, en un terminal, escribe:"), INSTALL,
         tr("Cuando OpenClaw vuelva a arrancar, la app lo verá sola y te ofrecerá activarlo. No hay que volver a conectar el móvil.")).joinToString("\n\n"))
-        .setPositiveButton(tr("Entendido"), null).setNeutralButton(tr("Ver las instrucciones")) { _, _ -> runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE))) } }
+        .setPositiveButton(tr("Entendido"), null).setNeutralButton(tr("Ver las instrucciones")) { _, _ -> runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Channel.GUIDE))) } }
         .show().findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true) }
 
     private companion object {
-        const val GUIDE = "https://github.com/danielavdalian/clawcharm/tree/main/plugin"
         const val INSTALL = "git clone https://github.com/danielavdalian/clawcharm\nopenclaw plugins install ./clawcharm/plugin --force --accept-capabilities\nopenclaw gateway restart"
     }
 }

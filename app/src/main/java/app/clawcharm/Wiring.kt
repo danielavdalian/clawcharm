@@ -93,7 +93,7 @@ val agentOffice by lazy { AgentOffice(agentDesk, agentBook, agentNotes, petSetti
 
 // ---- Conversación ----
 /** El canal de la app en tu OpenClaw. */
-val channel: Channel by lazy { Channel(linkSettings, OpenClaw, timer, summary = { chatSettings.quick() }, companion = { OpenClaw.limited.ident?.id }, moved = { conversation.moved() }, changed = Changes::tell) }
+val channel: Channel by lazy { Channel(linkSettings, OpenClaw, timer, summary = { chatSettings.quick() }, companion = { OpenClaw.limited.ident?.id }, moved = { conversation.moved() }, changed = { conversation.fill(); Changes.tell() }) }
 /** El cambio que se está haciendo ahora en tu OpenClaw, para poder verlo. */
 val works by lazy { Work(OpenClaw, timer, Changes::tell) }
 /** Este móvil se acaba de conectar y ya habla por el canal. */

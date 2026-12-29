@@ -107,7 +107,7 @@ await check('llamadas de una app antigua: siguen por chat.send en la misma conve
   const n = me.owner.events.length, l = me.limited.events.length, k = me.node.events.length, r = await me.owner.call('chat.send', { sessionKey: K(), message: 'hola LLAMADA', idempotencyKey: uuid(), useTalkSettings: true }); assert.ok(r.ok, JSON.stringify(r))
   assert.ok(await me.owner.until((e, p) => e === 'chat' && p.runId === r.payload.runId && p.state === 'final', n)); assert.ok(me.owner.events.slice(n).some(x => x.event === 'chat' && x.p.runId === r.payload.runId && x.p.state === 'delta')); await wait(600)
   for (const x of [...me.owner.events.slice(n), ...me.limited.events.slice(l)]) assert.notEqual(x.event, 'plugin.clawcharm.message', JSON.stringify(x.p)); assert.equal(me.node.events.slice(k).filter(x => x.event === 'node.invoke.request').length, 0)
-  const h = await history(me.owner, K()); assert.ok(h.some(m => textOf(m) === 'hola CANAL') && h.some(m => textOf(m) === 'hola LLAMADA')); const s = await me.owner.call('sessions.list', { search: K(), limit: 5 }); assert.equal(s.payload.sessions.find(x => x.key === K()).lastChannel ?? 'clawcharm', 'clawcharm')
+  const h = await history(me.owner, K()); assert.ok(h.some(m => textOf(m) === 'hola CANAL') && h.some(m => textOf(m) === 'hola LLAMADA')); const s = await me.owner.call('sessions.list', { search: K(), limit: 25 }); assert.equal(s.payload.sessions.find(x => x.key === K()).lastChannel ?? 'clawcharm', 'clawcharm')
 })
 await check('por fuera: qué deja hacer OpenClaw con chat.send en la conversación del canal', async () => {
   for (const [name, c] of [['móvil fuera de la lista, propietario', other.owner], ['móvil fuera de la lista, sin huella', other.limited], ['este móvil, sin huella', me.limited]]) {
@@ -274,6 +274,29 @@ await check('app cerrada: el aviso llega por system.notify y el mensaje queda en
   // Una respuesta que acaba cuando ya has cerrado la app también avisa.
   const q = me.node.events.length; assert.ok((await send(me.owner, 'LENTO y cierro')).ok); me.owner.close(); const f = await me.node.until(e => e === 'node.invoke.request', q); assert.ok(f, 'la respuesta no avisa'); assert.deepEqual(JSON.parse(f.p.paramsJSON), { title: 'Clawcharm', body: 'Uno dos tres cuatro fin.', from: K() })
   await me.owner.open(); await me.limited.open(); await wait(400); assert.ok((await history(me.limited, K())).filter(m => textOf(m) === 'Aviso suelto').length >= 2)
+})
+await check('lo de antes: tras empezar una conversación nueva se puede volver a leer entera, con las dos conexiones', async () => {
+  const id = m => m.__openclaw?.id, say = async t => { await wait(1000); const n = me.owner.events.length, r = await send(me.owner, t); assert.ok(r.ok, JSON.stringify(r)); assert.ok(await me.owner.until((e, p) => p?.runId === r.payload.runId && (t[0] === '/' ? e === 'plugin.clawcharm.message' && p.settled : e === 'chat' && p.state === 'final'), n, 60000), `«${t}» no acaba`) }
+  // Se ha vuelto a conectar: tiene que pedir otra vez lo que pasa en su conversación. Y entre uno y otro se espera, como quien escribe: con «/new», OpenClaw tira lo que tuviera en cola.
+  assert.ok((await me.owner.call('sessions.messages.subscribe', { key: K() })).ok)
+  for (const w of ['ANTES uno', 'ANTES dos', '/new', 'MEDIO tres', '/new', 'AHORA cuatro']) await say(w); await wait(600)
+  /** Sube hasta el principio, como la app: lo que quede de esta y, después, junto al mensaje que diga el canal. */
+  const climb = async c => { let r = (await c.call('chat.history', { sessionKey: K(), limit: 25 })).payload, all = r.messages, cur = r.olderCursor, near, jumps = 0
+    assert.ok(!all.some(m => textOf(m) === 'ANTES dos'))
+    for (let i = 0; i < 400; i++) {
+      let page
+      if (cur) page = (await c.call('chat.history', { sessionKey: K(), cursor: cur, limit: 25 })).payload
+      else { const e = await c.call('clawcharm.earlier', { agentId: 'main', before: near ?? id(all.find(m => m.role !== 'system')) }); assert.ok(e.ok, JSON.stringify(e)); if (!e.payload.messageId) return { all, jumps }; near = e.payload.messageId; jumps++; page = (await c.call('chat.history', { sessionKey: K(), sessionId: e.payload.sessionId, messageId: near, limit: 25 })).payload }
+      const had = new Set(all.map(id)), more = page.messages.filter(m => !had.has(id(m))); if (more.length) near = undefined; all = [...more, ...all]; cur = page.olderCursor
+    }
+    assert.fail('no acaba') }
+  const [a, b] = [await climb(me.owner), await climb(me.limited)]; assert.deepEqual(a.all.map(id), b.all.map(id)); assert.equal(new Set(a.all.map(id)).size, a.all.length); assert.ok(a.jumps >= 2)
+  const said = a.all.map(textOf), at = ['ANTES uno', 'ANTES dos', 'MEDIO tres', 'AHORA cuatro'].map(w => said.indexOf(w)); assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), JSON.stringify(at)); if (!only) assert.ok(said.some(t => t.includes('CANAL')), 'no llega al principio')
+  // Solo del chat de este canal, y solo para un móvil apuntado.
+  denied(await other.limited.call('clawcharm.earlier', { agentId: 'main' })); denied(await boss.call('clawcharm.earlier', { agentId: 'main' })); for (const p of [{ agentId: 'nadie' }, { agentId: 'main', before: { a: 1 } }]) assert.equal((await me.limited.call('clawcharm.earlier', p)).error.code, 'INVALID_REQUEST')
+  const own = new Set(a.all.map(id)), x = (await me.limited.call('clawcharm.earlier', { agentId: 'main', sessionKey: 'agent:main:main' })).payload; assert.ok(own.has(x.messageId))
+  // Los botones y archivos de entonces, también.
+  const last = (await me.limited.call('clawcharm.outbox', { sessionKey: K() })).payload.messages, all = (await me.limited.call('clawcharm.outbox', { sessionKey: K(), since: 0 })).payload.messages; assert.ok(all.length >= last.length && last.length <= 60); assert.equal((await me.limited.call('clawcharm.outbox', { sessionKey: K(), since: Date.now() + 1e6 })).payload.messages.length, 0)
 })
 await check('baja: el móvil deja de poder escribir en el acto y la configuración queda como estaba', async () => {
   const r = await me.owner.call('clawcharm.forget', { companion: me.limited.ident.id }); assert.ok(r.ok, JSON.stringify(r)); denied(await send(me.owner, 'YA NO')); denied(await me.limited.call('clawcharm.summary', { idempotencyKey: uuid() }))

@@ -7,8 +7,8 @@ android {
         applicationId = "app.clawcharm"
         minSdk = 29
         targetSdk = 34
-        versionCode = 53
-        versionName = "3.14.1"
+        versionCode = 54
+        versionName = "3.15.0"
         // -Psecure=false solo para poder hacer capturas al probar
         resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
         buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())

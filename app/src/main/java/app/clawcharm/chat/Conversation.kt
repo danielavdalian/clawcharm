@@ -20,10 +20,10 @@ import org.json.JSONObject
 
 /**
  * Un mensaje. [local]: un aviso de la app que tu OpenClaw no conoce. [clips]: los audios que trae. [kept]: los botones y archivos que guarda el canal.
- * Del historial, además: [at], cuándo; [of], de qué respuesta es; [mirror], que salió por el canal; [press], el botón que pulsaste.
+ * Del historial, además: [at], cuándo; [of], de qué respuesta es; [mirror], que salió por el canal; [press], el botón que pulsaste; [begins], que con él empieza una conversación nueva.
  */
 class Msg(val mine: Boolean, var text: String, val run: String? = null, val local: Boolean = false, var clips: List<Clip> = emptyList(),
-    val at: Long = 0, val of: String = "", val mirror: Boolean = false, val press: String = "", var kept: List<Kept> = emptyList()) {
+    val at: Long = 0, val of: String = "", val mirror: Boolean = false, val press: String = "", var kept: List<Kept> = emptyList(), val begins: Boolean = false) {
     val sounds get() = if (kept.isEmpty()) clips else clips + kept.flatMap { it.clips }
 }
 
@@ -53,7 +53,7 @@ class Conversation(
     var loaded = false; private set
     var unread = false; private set
     var open = false
-        set(v) { field = v; if (v) { unread = false; loadHistory() } else if (mood == Mood.ERR) mood = Mood.IDLE }
+        set(v) { field = v; if (v) { unread = false; loadHistory() } else { if (mood == Mood.ERR) mood = Mood.IDLE; if (channel.digs) past.trim(ENOUGH) } }
     /** Lo que hace tu agente, aunque en la llamada esté hablando la voz rápida. */
     var mood = Mood.IDLE; private set
     var error = ""
@@ -82,7 +82,7 @@ class Conversation(
     override fun follow() {
         if (calls() || base.isEmpty()) return
         val k = wanted(); if (k == key) return changed()
-        key = k; loaded = false; book.be(agentId); messages.clear(); pending.clear(); stored.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
+        key = k; afresh(); book.be(agentId); messages.clear(); pending.clear(); stored.clear(); run = null; signed = ""; unread = false; mood = Mood.IDLE; error = ""
         missed = false; session = null; loadSession(); loadHistory(); watch(owner); watch(limited); reloadAgents {}; changed()
     }
     /** Se empieza o se deja de hablar por el canal. Si hay algo a medias, espera: cambiar de conversación lo perdería. */
@@ -91,7 +91,7 @@ class Conversation(
 
     /** Hay conexión nueva. */
     fun linked(g: Wire) {
-        g.main.takeIf { it.isNotEmpty() }?.let { base = it; key = wanted() }
+        val was = key; g.main.takeIf { it.isNotEmpty() }?.let { base = it; key = wanted() }; if (key != was) afresh()
         watched.remove(g); loadHistory(); watch(g); flush(); loadSession(g)
     }
     /** La conversación de la que avisa cada conexión. */
@@ -103,7 +103,7 @@ class Conversation(
         if (old != null) { watched.remove(g); g.request("sessions.messages.unsubscribe", JSONObject().put("key", old)) }
         if (k != null) { watched[g] = k; g.request("sessions.messages.subscribe", JSONObject().put("key", k)) }
     }
-    fun reset() { loaded = false; messages.clear(); stored.clear(); pressing.clear(); unread = false; mood = Mood.IDLE; run = null }
+    fun reset() { afresh(); messages.clear(); stored.clear(); pressing.clear(); unread = false; mood = Mood.IDLE; run = null }
 
     // ---- Su modelo ----
     /** El modelo que firmó la última respuesta de tu agente. */
@@ -140,29 +140,94 @@ class Conversation(
     private fun soon(ms: Long) { timer.cancel(later); timer.after(ms, later) }
     /** Lo que guarda el canal de esta conversación. */
     private val stored = LinkedHashMap<String, Kept>()
+    /** Lo que ya se ha leído. */
+    private val past = Past()
+    /** Cuántos de [messages] salen de ahí. Detrás va lo que aún no cuenta tu OpenClaw: lo que acabas de mandar, lo que está llegando o un fallo. */
+    private var settledCount = 0
+    /** Es otra conversación, o aún no se sabe cuál. */
+    private fun afresh() { loaded = false; past.clear(); settledCount = 0; dig = null; balked = false; behind = false }
     fun loadHistory() {
-        val g = if (owner.on) owner else if (limited.on) limited else return; val k = key
+        val g = wire() ?: return; val k = key
         if (!Channel.owns(k)) return read(g, k)
         // Si no contesta, vale lo que ya se sabía.
-        g.request("clawcharm.outbox", JSONObject().put("sessionKey", k)) { r, _ -> if (k != key) return@request
-            if (r != null) { stored.clear(); Kept.all(r.optJSONArray("messages")).associateByTo(stored) { it.id } }
-            read(g, k) }
+        cards(g, k) { read(g, k) }
     }
+    private fun wire() = if (owner.on) owner else if (limited.on) limited else null
+    /** Pide lo que guarda el canal, desde lo más antiguo que se ve. */
+    private fun cards(g: Wire, k: String, then: () -> Unit) = g.request("clawcharm.outbox", JSONObject().put("sessionKey", k).apply { if (past.deep) put("since", past.since - 60_000) }) { r, _ -> if (k != key) return@request
+        if (r != null) { stored.clear(); Kept.all(r.optJSONArray("messages")).associateByTo(stored) { it.id } }
+        then() }
     private fun read(g: Wire, k: String) {
         g.request("chat.history", JSONObject().put("sessionKey", k).put("limit", LAST)) { r, e ->
             if (k != key) return@request
             // Si se ha cortado, se vuelve a pedir al conectar.
             if (r == null) { if (e?.code != "CLOSED" && !loaded) { loaded = true; changed() }; return@request }
-            loaded = true
             val running = r.optJSONObject("sessionInfo")?.optBoolean("hasActiveRun") == true
             if (!running && run != null && timer.now - lastEventAt > 5000) { run = null; mood = Mood.IDLE }
-            if (run != null || pending.isNotEmpty()) { missed = true; changed(); return@request } // no pisar lo que está llegando
-            missed = false
-            val h = History.read(r.optJSONArray("messages")); if (h.model.isNotEmpty()) signed = h.model
-            if (h.messages.any { m -> m.kept.any { l -> l.files.any { it.id in just && it.at.isNotEmpty() } } }) just.clear()
-            val errors = messages.takeLastWhile { it.local }
-            messages.clear(); messages += if (stored.isEmpty()) h.messages else Kept.merge(h.messages, stored.values.toList(), (r.optJSONArray("messages")?.length() ?: 0) < LAST, h.from); messages += errors
-            changed()
+            if (run != null || pending.isNotEmpty()) { loaded = true; missed = true; changed(); return@request } // no pisar lo que está llegando
+            missed = false; balked = false
+            // Si es otra conversación, lo de antes que se estuviera leyendo iba con la que ya no está.
+            if (!past.tail(r.optJSONArray("messages").objects(), r.optString("olderCursor"), LAST)) dig = null; if (!past.clean) behind = false
+            build(messages.takeLastWhile { it.local })
+            // Recién empezada una conversación solo hay unos pocos: se busca antes lo anterior, para no enseñarla a medias y empujarla después.
+            if (!loaded && short) return@request dig(g, k)
+            loaded = true; fill(); changed()
+            if (past.clean && !past.end && !behind && Channel.owns(k) && channel.digs) g.request("clawcharm.earlier", place(past.first)) { p, _ -> if (k == key && p != null && past.clean) { if (p.has("messageId")) behind = true else past.end = true; changed() } }
+        }
+    }
+    /** Rehace los mensajes con lo leído, y detrás [live]. */
+    private fun build(live: List<Msg>) {
+        val h = History.read(past.rows, past.starts && !past.end); if (h.model.isNotEmpty()) signed = h.model
+        if (h.messages.any { m -> m.kept.any { l -> l.files.any { it.id in just && it.at.isNotEmpty() } } }) just.clear()
+        // Lo que ya va en uno que está llegando no se pone otra vez.
+        val there = live.flatMap { m -> m.kept.map { it.id } }.toSet(); val kept = stored.values.filter { it.id !in there }; val l = if (kept.isEmpty()) h.messages else Kept.merge(h.messages, kept, past.whole, h.from)
+        messages.clear(); messages += l; settledCount = l.size; messages += live
+    }
+
+    // ---- Lo de antes ----
+    private var dig: Dig? = null
+    /** Se está leyendo lo de antes. */
+    val digging get() = dig != null && loaded
+    /** No se ha podido: no se vuelve a intentar solo. */
+    private var balked = false
+    /** Has empezado de cero, y antes había algo. */
+    private var behind = false
+    /** Hay más por encima de lo que se ve. */
+    val more get() = past.cursor.isNotEmpty() || !past.end && Channel.owns(key) && channel.digs && (behind || !past.clean)
+    /** Y sale solo al subir. Si has empezado de cero es porque querías el chat limpio: entonces hay que pedirlo. */
+    val flows get() = more && !balked && !past.clean
+    /** Lo hay, pero el complemento de tu OpenClaw es de antes de que supiera decir dónde. */
+    val stuck get() = loaded && !more && !past.end && past.cut && !past.clean && channel.state == Channel.State.READY && Channel.owns(key) && !channel.digs
+    private val short get() = dig == null && flows && past.rows.size < FEW
+    /** Si hay poco que enseñar, busca lo de antes sin esperar a que subas. */
+    fun fill() { if (loaded && short) wire()?.let { dig(it, key) } }
+    /** Lee un trozo de lo de antes. */
+    fun older() { val g = wire(); if (g == null || dig != null || !loaded || !more) return; balked = false; dig(g, key); changed() }
+    private fun dig(g: Wire, k: String) { val d = Dig(g, k); dig = d; d.go(past.first) }
+    private fun place(before: String) = JSONObject().put("agentId", agentInKey).apply { if (before.isNotEmpty()) put("before", before) }
+    /** Primero lo que quede de esta conversación; después, una a una, las que hubo antes. Cada una se abre por su último mensaje, que hay que preguntar. */
+    private inner class Dig(private val g: Wire, private val k: String) {
+        private var asks = 0; private var got = 0
+        private fun ask(method: String, p: JSONObject, then: (JSONObject) -> Unit) {
+            if (++asks > 40) return over(true)
+            g.request(method, p) { r, _ -> if (dig !== this) return@request; if (r == null) over(true) else then(r) }
+        }
+        /** [near]: junto a qué mensaje se está. */
+        fun go(near: String) {
+            if (got >= FEW) return over(false)
+            if (past.cursor.isNotEmpty()) return page(JSONObject().put("cursor", past.cursor), near)
+            if (!Channel.owns(k) || !channel.digs) return over(false)
+            ask("clawcharm.earlier", place(near)) { r -> val id = r.optString("messageId")
+                if (id.isEmpty()) { past.end = true; over(false) } else page(JSONObject().put("sessionId", r.optString("sessionId")).put("messageId", id), id) }
+        }
+        private fun page(p: JSONObject, near: String) = ask("chat.history", p.put("sessionKey", k).put("limit", LAST)) { r ->
+            val n = past.above(r.optJSONArray("messages").objects(), r.optString("olderCursor"), p.has("messageId")); got += n
+            // Junto a un mensaje que OpenClaw no enseña no sale nada: se sigue hacia atrás desde él.
+            go(if (n > 0) past.first else near)
+        }
+        private fun over(bad: Boolean) {
+            fun end() { if (dig !== this) return; dig = null; balked = bad; loaded = true; build(messages.drop(settledCount)); changed() }
+            if (got > 0 && Channel.owns(k)) cards(g, k, ::end) else end()
         }
     }
     /** Lo último que habéis hablado. */
@@ -441,6 +506,10 @@ class Conversation(
         val AGENT = Regex("^agent:([^:]+):(.+)$")
         /** Cuántos mensajes se piden. */
         const val LAST = 40
+        /** Con menos que estos, el chat parece vacío. */
+        const val FEW = 16
+        /** Los que se guardan con el chat cerrado. */
+        const val ENOUGH = 80
         /** Lo que sube de una vez. Con trozos pequeños, lo demás que viaja por la misma conexión no espera. */
         const val PART = 384 * 1024
         val KEPT = listOf("model", "modelProvider", "modelOverrideSource", "thinkingOptions", "thinkingDefault", "thinkingLevel")

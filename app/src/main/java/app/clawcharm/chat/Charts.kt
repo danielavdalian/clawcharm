@@ -113,6 +113,9 @@ class Charts(private val c: Context, private val wide: Int) {
         d.getButton(DialogInterface.BUTTON_POSITIVE).let { b -> b.isEnabled = false; h.postDelayed({ b.isEnabled = true }, 700) }
     }
 
+    /** A qué altura de la conversación está. Al subir llegan otros más antiguos, y esos no deben cerrar los de abajo. */
+    private fun place(v: View) = IntArray(2).also(v::getLocationInWindow)[1]
+
     private inner class Chart(private val f: Attached) : LinearLayout(c) {
         var closed = false
         private var web: Page? = null
@@ -123,7 +126,7 @@ class Charts(private val c: Context, private val wide: Int) {
             addView(c.text(f.name, 14f, R.color.on, true), LayoutParams(MATCH, WRAP).apply { bottomMargin = c.dp(8) }); addView(room, LayoutParams(MATCH, WRAP))
             tell(tr("Abriendo el gráfico"), false, TALLS[f.id] ?: c.dp(96))
             // Solo los últimos se abren solos: se mira cuando ya está dibujada toda la conversación.
-            h.post { if (all.values.toList().takeLast(LIVE).contains(this)) wake() else if (web == null && say.isEnabled) tell(tr("Toca para ver el gráfico"), true) }
+            h.post { if (all.values.sortedBy(::place).takeLast(LIVE).contains(this)) wake() else if (web == null && say.isEnabled) tell(tr("Toca para ver el gráfico"), true) }
         }
         private fun tell(s: String, tap: Boolean, room: Int = c.dp(96)) {
             say.minHeight = room; say.text = s; say.setOnClickListener(if (tap) View.OnClickListener { wake() } else null); say.isClickable = tap

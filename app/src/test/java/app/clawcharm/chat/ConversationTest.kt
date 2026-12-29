@@ -25,7 +25,7 @@ class ConversationTest {
     private val book = AgentBook(pets.settings, AgentNotes(pets.store)).also { it.arrived(listOf(Agent("main", "Marina", "")), "main", "") }
     private val told = ArrayList<Triple<String, String, Boolean>>()
     private val timer = FakeTimer(); private val net = FakeWires()
-    private val channel = Channel(LinkSettings(pets.store), net, timer, { "Resumen" }, { "b" }, { talk.moved() }, {})
+    private val channel = Channel(LinkSettings(pets.store), net, timer, { "Resumen" }, { "b" }, { talk.moved() }, { talk.fill() })
     private val talk: Conversation = Conversation(pets.settings, book, ChatSettings(pets.store) { false }, net, channel, timer, { false }, { it() }, {}, { from, text, mine -> told += Triple(from, text, mine) }).also {
         it.watcher = object : AgentWatcher {
             override fun mood(m: Mood) {}
@@ -193,6 +193,79 @@ class ConversationTest {
         pets.settings.setAgent("luna", To.HERE); net.owner.answers.remove("chat.history"); talk.follow(); assertFalse(talk.loaded)
         // Un OpenClaw que no sabe contestar no deja el chat abriéndose para siempre.
         net.owner.answers["chat.history"] = { GwError("INVALID_REQUEST", "no", null, null) }; talk.loadHistory(); assertTrue(talk.loaded)
+    }
+
+    // ---- Lo de antes ----
+    /** Una conversación entera como la guarda OpenClaw: [windows], cada una de las que ha habido, y [kept], cuántos mensajes conserva al empezar otra. Solo enseña la última, salvo que se le diga junto a qué mensaje de otra: entonces va sin lo que conservó, y con la marca al final. */
+    private inner class Server(private val windows: List<List<String>>, private val kept: Int, private val hidden: Set<String> = emptySet(), private val size: Int = 40) {
+        private fun row(id: String) = JSONObject().put("role", if (id[0] == 'u') "user" else "assistant").put("content", "di $id").put("timestamp", id.drop(1).toLong() * 100_000).put("__openclaw", JSONObject().put("id", id))
+        private fun mark(w: Int) = JSONObject().put("role", "system").put("timestamp", windows[w].firstOrNull()?.drop(1)?.toLong()?.times(100_000)?.minus(1) ?: 9_999_999_999).put("__openclaw", JSONObject().put("id", "reset$w").put("kind", "reset"))
+        private fun own(w: Int) = windows[w].filter { it !in hidden }.map(::row)
+        private fun shown(w: Int) = if (w < windows.size - 1) own(w) + mark(w + 1) else if (w == 0) own(w) else windows[w - 1].takeLast(kept).filter { it !in hidden }.map(::row) + mark(w) + own(w)
+        private fun page(l: List<JSONObject>, end: Int, w: Int) = JSONObject().put("messages", JSONArray(l.subList(maxOf(0, end - size), end))).apply { if (end > size) put("olderCursor", "$w/${end - size}") }
+        var broken = false
+        init {
+            net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray()) }
+            net.owner.answers["clawcharm.who"] = { JSONObject().put("role", "owner").put("owner", true).put("session", "agent:{agent}:clawcharm:direct:owner").put("agent", "main").put("earlier", true) }
+            net.owner.answers["clawcharm.earlier"] = { p -> val all = windows.flatten(); assertEquals("main", p.getString("agentId")); val i = if (p.has("before")) all.indexOf(p.getString("before")) else all.size
+                if (broken) GwError("UNAVAILABLE", "no", null, null) else if (i <= 0) JSONObject() else JSONObject().put("sessionId", "s").put("messageId", all[i - 1]) }
+            net.owner.answers["chat.history"] = { p -> val last = windows.size - 1
+                if (p.has("cursor")) p.getString("cursor").split('/').let { (w, e) -> page(shown(w.toInt()), e.toInt(), w.toInt()) }
+                else if (p.has("messageId")) { assertEquals("s", p.getString("sessionId")); val id = p.getString("messageId"); val w = windows.indexOfFirst { id in it }; val l = shown(w); val i = l.indexOfFirst { Past.name(it) == id }; if (i < 0) JSONObject().put("messages", JSONArray()) else page(l, minOf(l.size, i + 3), w) }
+                else shown(last).let { page(it, it.size, last) } }
+        }
+        fun open() { line(); channel.linked(net.owner, true); talk.loadHistory() }
+    }
+    private fun ids(from: Int, to: Int) = (from..to).map { (if (it % 2 == 1) "u" else "a") + it }
+    private val texts get() = talk.messages.map { it.text.removePrefix("di ") }
+    private fun climb(): Int { var n = 0; while (talk.flows && n < 50) { talk.older(); n++ }; return n }
+
+    @Test fun `al subir sale todo lo hablado, una vez cada cosa y en orden`() {
+        Server(listOf(ids(1, 90), ids(91, 94), ids(95, 96), ids(97, 160), ids(161, 162)), 6).open()
+        // Nada más abrir ya hay bastante para que no parezca vacío, sin enseñarlo a medias.
+        assertTrue(talk.loaded); assertTrue("$texts", texts.size >= 16); assertTrue(talk.flows); assertEquals("a162", texts.last())
+        climb(); assertEquals(ids(1, 162), texts); assertFalse(talk.more); assertFalse(talk.digging); assertFalse(talk.stuck)
+        assertEquals(listOf("u91", "u95", "u97", "u161"), talk.messages.filter { it.begins }.map { it.text.removePrefix("di ") })
+        // Llega algo nuevo: lo leído sigue ahí, y no se vuelve a preguntar si hay más.
+        val n = net.owner.all("clawcharm.earlier").size; talk.loadHistory(); assertEquals(ids(1, 162), texts); assertFalse(talk.more); assertEquals(n, net.owner.all("clawcharm.earlier").size)
+    }
+    @Test fun `un mensaje que OpenClaw no enseña no corta el camino`() {
+        Server(listOf(ids(1, 30), ids(31, 40), ids(41, 42)), 3, hidden = setOf("a40", "u39", "a30")).open(); climb(); assertEquals(ids(1, 42) - setOf("a40", "u39", "a30"), texts)
+    }
+    @Test fun `si se corta al subir no insiste solo, y al pedirlo sigue`() {
+        val s = Server(listOf(ids(1, 60), ids(61, 90)), 6); s.open(); s.broken = true; climb(); assertTrue(talk.more); assertFalse(talk.flows); assertFalse(talk.digging); val had = texts
+        s.broken = false; talk.older(); assertTrue(texts.size > had.size); climb(); assertEquals(ids(1, 90), texts)
+    }
+    @Test fun `lo que está llegando no se pierde al traer lo de antes`() {
+        Server(listOf(ids(1, 60), ids(61, 100)), 6).open(); chat(K, "r1", 1, "delta", "Voy"); climb(); assertEquals(ids(1, 100) + "Voy", texts)
+        chat(K, "r1", 2, "delta", "Voy ya"); assertEquals("Voy ya", talk.messages.last().text); chat(K, "r1", 3, "final", "Voy ya."); assertEquals("Voy ya.", talk.messages.last().text); assertEquals(101, talk.messages.size)
+    }
+    @Test fun `si has empezado de cero, el chat sigue limpio hasta que lo pidas`() {
+        Server(listOf(ids(1, 20), emptyList()), 0).open(); assertTrue(talk.loaded); assertEquals(emptyList<String>(), texts); assertTrue(talk.more); assertFalse(talk.flows)
+        talk.older(); assertEquals(ids(1, 20), texts); climb(); assertEquals(ids(1, 20), texts); assertFalse(talk.more)
+    }
+    @Test fun `sin nada antes no se ofrece`() { Server(listOf(emptyList()), 0).open(); assertTrue(talk.loaded); assertFalse(talk.more); assertFalse(talk.stuck) }
+    @Test fun `con un complemento de antes se sube hasta donde se puede, y se dice`() {
+        val s = Server(listOf(ids(1, 60), ids(61, 160)), 6); val who = net.owner.answers.getValue("clawcharm.who"); net.owner.answers["clawcharm.who"] = { p -> (who(p) as JSONObject).also { it.remove("earlier") } }
+        s.open(); climb(); assertEquals(ids(55, 160), texts); assertFalse(talk.more); assertTrue(talk.stuck); assertTrue(net.owner.all("clawcharm.earlier").isEmpty())
+    }
+    @Test fun `al cerrar el chat se queda con lo último, y al volver se puede subir otra vez`() {
+        Server(listOf(ids(1, 150), ids(151, 200)), 6).open(); talk.open = true; climb(); assertEquals(200, texts.size)
+        talk.open = false; talk.open = true; assertTrue(texts.size in 40..100); assertEquals("a200", texts.last()); climb(); assertEquals(ids(1, 200), texts)
+    }
+    @Test fun `lo de antes trae sus botones y fotos`() {
+        Server(listOf(ids(1, 40), ids(41, 60)), 6); var since = -1L; val old = card("k1", "Sí").put("at", 500_500L).put("text", "¿Riego?")
+        net.owner.answers["clawcharm.outbox"] = { p -> since = p.optLong("since", -1); JSONObject().put("messages", if (since in 0..500_500) JSONArray().put(old) else JSONArray()) }
+        line(); channel.linked(net.owner, true); talk.loadHistory(); climb(); assertEquals(40_000L, since); assertEquals("k1", talk.messages.single { it.kept.isNotEmpty() }.kept.single().id); assertEquals(5, talk.messages.indexOfFirst { it.kept.isNotEmpty() })
+    }
+    @Test fun `si empiezas de cero mientras se lee lo de antes, no se mezcla`() {
+        Server(listOf(ids(1, 60), ids(61, 90)), 6).open(); val go = net.owner.answers.getValue("chat.history"); net.owner.answers.remove("chat.history"); talk.older(); assertTrue(talk.digging); val late = net.owner.last("chat.history")
+        net.owner.answers["chat.history"] = { JSONObject().put("messages", JSONArray().put(JSONObject().put("role", "system").put("timestamp", 9_500_000L).put("__openclaw", JSONObject().put("id", "nueva").put("kind", "reset")))) }
+        talk.loadHistory(); assertFalse(talk.digging); assertEquals(emptyList<String>(), texts); late.cb(go(late.params) as JSONObject, null); assertEquals(emptyList<String>(), texts); assertTrue(talk.more); assertFalse(talk.flows)
+    }
+    @Test fun `al cambiar de agente no se mezcla lo de uno con lo de otro`() {
+        Server(listOf(ids(1, 60), ids(61, 90)), 6).open(); val go = net.owner.answers.remove("chat.history")!!; talk.older(); assertTrue(talk.digging); val late = net.owner.last("chat.history")
+        pets.settings.setAgent("luna", To.HERE); talk.follow(); assertFalse(talk.digging); late.cb(go(late.params) as JSONObject, null); assertTrue(talk.messages.isEmpty())
     }
     @Test fun `un archivo llega a trozos`() {
         line(); val all = ByteArray(1000) { it.toByte() }; net.owner.answers["clawcharm.file"] = { p -> val o = p.getInt("offset"); JSONObject().put("size", all.size).put("data", java.util.Base64.getEncoder().encodeToString(all.copyOfRange(o, minOf(o + 300, all.size)))) }

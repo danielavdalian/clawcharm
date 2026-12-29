@@ -55,8 +55,8 @@ class Kept(val id: String, val key: String, val at: Long, val text: String, val 
          */
         fun merge(rows: List<Msg>, kept: List<Kept>, whole: Boolean, since: Long = 0): List<Msg> {
             val out = rows.toMutableList(); val by = kept.associateBy { it.id }
-            // Tras empezar de cero, lo anterior ya no es de esta conversación.
-            val from = maxOf(kept.filter { AFRESH.matches(it.said) }.maxOfOrNull { it.at } ?: 0, if (whole) 0 else (rows.firstOrNull { it.at > 0 }?.at ?: 0) - NEAR, since - NEAR)
+            // Tras empezar de cero, lo anterior ya no es de esta conversación. Salvo que hayas subido a leerlo.
+            val from = maxOf(kept.filter { k -> AFRESH.matches(k.said) && rows.none { it.at in 1 until k.at } }.maxOfOrNull { it.at } ?: 0, if (whole) 0 else (rows.firstOrNull { it.at > 0 }?.at ?: 0) - NEAR, since - NEAR)
             for (k in kept.sortedBy { it.at }) {
                 if (k.at < from) continue
                 val i = when {
@@ -75,7 +75,7 @@ class Kept(val id: String, val key: String, val at: Long, val text: String, val 
             return out.mapNotNull { m ->
                 if (m.press.isEmpty()) return@mapNotNull m
                 val (id, n) = m.press.split(':').let { it[0] to it.getOrNull(1)?.toIntOrNull() }; val k = by[id]
-                if (k != null && n == null) null else Msg(true, k?.label(n!!) ?: m.text.removePrefix("callback_data:").trim(), at = m.at)
+                if (k != null && n == null) null else Msg(true, k?.label(n!!) ?: m.text.removePrefix("callback_data:").trim(), at = m.at, begins = m.begins)
             }
         }
     }

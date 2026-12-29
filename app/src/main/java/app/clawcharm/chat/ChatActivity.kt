@@ -45,7 +45,9 @@ import app.clawcharm.shared.design.text
 import app.clawcharm.shared.design.tint
 import app.clawcharm.shared.design.toast
 import app.clawcharm.shared.design.weight
+import app.clawcharm.shared.language.Language
 import app.clawcharm.shared.language.tr
+import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.OpenClaw
 import kotlin.math.abs
 
@@ -64,6 +66,10 @@ open class ChatActivity : Activity() {
     private lateinit var hi: TextView
     private lateinit var ask: TextView
     private lateinit var chips: View
+    /** Encima del primer mensaje: que se está trayendo lo anterior, o que lo hay. */
+    private lateinit var above: TextView
+    /** Vuelve al último mensaje. Solo sale si queda lejos, y con otro color si allí hay algo que no has visto. */
+    private lateinit var down: ImageView; private var unseen = false
     private lateinit var list: LinearLayout
     /** Todo lo que se desliza: el saludo, los mensajes y lo que hace. */
     private lateinit var flow: View
@@ -93,6 +99,12 @@ open class ChatActivity : Activity() {
     private var follow = true
     /** Hasta cuándo se baja despacio: solo por un mensaje nuevo que llega con el chat ya abierto. */
     private var glide = 0L
+    /** A qué velocidad se desliza la conversación, en puntos por segundo, y cuándo se movió por última vez. */
+    private var speed = 0f; private var moved = 0L
+    /** Tienes el dedo puesto en ella. */
+    private var held = false
+    /** La mueve la app para que no se note que ha crecido por arriba. */
+    private var fixing = false
     private val onClaw: () -> Unit = { render() }
 
     override fun onCreate(b: Bundle?) {
@@ -117,21 +129,38 @@ open class ChatActivity : Activity() {
             button(t, R.color.surface, R.color.on) { conversation.send(t) }.apply { typeface = MEDIUM; strokeWidth = dp(1); strokeColor = tint(R.color.line); layoutParams = LinearLayout.LayoutParams(WRAP, WRAP) } }.toTypedArray(), gap = 8).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(if (page) 32 else 20), 0, 0) }
         hello = column(pet, hi, ask, chips, gap = 2).apply { gravity = Gravity.CENTER; visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f) }
         // El aire va por dentro: así la barra de desplazamiento queda en el borde de la pantalla y no pisa nada.
-        list = column(); flow = column(hello, list, doing).apply { setPadding(dp(SIDE), 0, dp(SIDE), 0) }
+        above = text("", 14f).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            setOnClickListener { if (conversation.more) conversation.older() else if (conversation.stuck) runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Channel.GUIDE))) } }; isClickable = false }
+        list = column(); flow = column(above, hello, list, doing).apply { setPadding(dp(SIDE), 0, dp(SIDE), 0) }
         scroll = object : ScrollView(this) {
             override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean { if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) follow = false; return super.onInterceptTouchEvent(e) }
+            override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { held = e.actionMasked != android.view.MotionEvent.ACTION_UP && e.actionMasked != android.view.MotionEvent.ACTION_CANCEL; return super.dispatchTouchEvent(e) }
             private var tall = 0
             /** Se coloca antes de pintarse: ni al abrirlo ni cuando llega una foto se ve la conversación subir y bajar. */
             override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) {
                 // Al salir el teclado queda menos sitio: si estabas abajo del todo, ahí sigues.
                 val end = b - t < tall && scrollY + tall >= flow.height
-                super.onLayout(ch, l, t, r, b); tall = b - t
+                val stay = if (follow || rows.isEmpty()) null else (0 until list.childCount).map(list::getChildAt).firstOrNull { it.isLaidOut && it.height > 0 && list.top + it.bottom > scrollY } as Slot?; val was = stay?.spot ?: 0
+                super.onLayout(ch, l, t, r, b); tall = b - t; removeCallbacks(look); post(look)
                 // El saludo se lee desde arriba: con el teclado puede no caber entero.
-                if (rows.isEmpty() || !follow && !end) return
+                if (rows.isEmpty()) return
+                if (!follow && !end) {
+                    // Lo que estás leyendo no se mueve aunque llegue algo por encima. Si se estaba deslizando, sigue con el mismo impulso; y si ya se paraba, se para aquí: el impulso de antes lo devolvería a donde estaba.
+                    val d = if (stay == null || stay.parent !== list) 0 else stay.spot - was
+                    if (d != 0) { fixing = true; scrollTo(0, scrollY + d); fixing = false; if (!held) fling(if (now() - moved < 150 && abs(speed) > dp(50)) speed.toInt() else 0) }
+                    return
+                }
                 // Mientras se desliza, lo que crezca sigue el mismo camino: un salto a la vez lo dejaría a medias.
                 if (now() < glide) { glide = maxOf(glide, now() + 300); post { smoothScrollTo(0, flow.height) } } else scrollTo(0, flow.height)
             }
         }.apply { addView(flow); isFillViewport = true; clipToPadding = false }
+        scroll.setOnScrollChangeListener { _, _, y, _, old ->
+            if (!fixing) { val t = now(); speed = if (t - moved in 1..60) (speed + (y - old) * 1000f / (t - moved)) / 2 else 0f; moved = t }
+            // También se sube sin tocar, con un teclado o un lector de pantalla.
+            if (!fixing && y < old && y + scroll.height < flow.height - dp(48)) follow = false
+            look.run()
+        }
+        down = ring(R.drawable.i_down, tr("Ir al final")) { follow = true; glide = 0; scroll.scrollTo(0, flow.height); scroll.fling(0) }.apply { visibility = View.INVISIBLE }
         input = EditText(this).apply {
             hint = tr("Escribe a tu agente"); textSize = 16f; setTextColor(getColor(R.color.on)); setHintTextColor(getColor(R.color.onv))
             background = null; setPadding(dp(6), dp(12), dp(6), dp(12)); minHeight = dp(48); maxLines = 4
@@ -162,7 +191,7 @@ open class ChatActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         // El candado sale por encima de los mensajes: así no se mueve nada al pulsar.
-        val stage = FrameLayout(this).apply { addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH)); addView(lockHint, FrameLayout.LayoutParams(WRAP, dp(48), Gravity.END or Gravity.BOTTOM).apply { marginEnd = dp(16) }) }
+        val stage = FrameLayout(this).apply { addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH)); addView(down, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)); addView(lockHint, FrameLayout.LayoutParams(WRAP, dp(48), Gravity.END or Gravity.BOTTOM).apply { marginEnd = dp(16) }) }
         // La cabecera del panel se arrastra: hacia arriba lo convierte en una pantalla de la app; hacia abajo lo cierra.
         val grip = View(this).apply { background = round(R.color.outline, 2); layoutParams = LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL } }
         val top = if (page) head.apply { setPadding(dp(16), dp(8), dp(16), 0) } else Grab(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), 0); addView(grip); addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }) }
@@ -223,6 +252,15 @@ open class ChatActivity : Activity() {
     }
 
     private fun now() = android.os.SystemClock.uptimeMillis()
+    /** Mira qué queda cerca de lo que se ve: las fotos que hay que poner y, si falta poco para el principio, lo de antes. */
+    private val look = Runnable {
+        if (far && down.visibility != View.VISIBLE || !far && down.visibility == View.VISIBLE) down.visibility = if (far) View.VISIBLE else View.INVISIBLE
+        if (!far) mark(false)
+        if (unlocked && rows.isNotEmpty()) { extras.sight(scroll); if (scroll.scrollY < scroll.height * 3 / 2 && conversation.flows) conversation.older() }
+    }
+    /** El último mensaje queda a más de una pantalla: estás leyendo lo de antes. */
+    private val far get() = rows.isNotEmpty() && scroll.scrollY + 2 * scroll.height < flow.height
+    private fun mark(on: Boolean) { if (unseen != on) { unseen = on; down.imageTintList = tint(if (on) R.color.primary else R.color.on) } }
     private fun keys() = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
 
     // ---- Adjuntar ----
@@ -377,6 +415,8 @@ open class ChatActivity : Activity() {
     private fun render() {
         buttons(); recording()
         val what = news(); val all = conversation.messages.let { if (!conversation.busy && untouched(it)) emptyList() else it }; val end = scroll.scrollY + scroll.height >= flow.height - dp(48)
+        val up = if (!conversation.loaded) "" else if (conversation.digging || conversation.flows) tr("Cargando lo anterior") else if (conversation.more) tr("Ver lo anterior") else if (conversation.stuck) tr("Para ver lo anterior, actualiza el complemento de Clawcharm en tu OpenClaw.") else ""
+        show(above, up.isNotEmpty()); say(above, up); (conversation.more && !conversation.flows && !conversation.digging || conversation.stuck).let { if (above.isClickable != it) { above.isClickable = it; above.setTextColor(getColor(if (it) R.color.primary else R.color.onv)) } }
         if (what != null) { Art.show(face, what.first); say(state, what.second); if (end && doing.visibility != View.VISIBLE) follow = true }
         show(doing, what != null); show(hello, all.isEmpty() && what == null)
         if (all.isEmpty()) {
@@ -385,27 +425,49 @@ open class ChatActivity : Activity() {
             val open = conversation.loaded; for (v in listOf(pet, hi, chips)) show(v, open)
             if (open) { Art.show(pet, Mood.IDLE); say(hi, today()) }; say(ask, if (open) tr("¿En qué te ayudo?") else tr("Abriendo la conversación.")); return
         }
-        val first = rows.isEmpty(); val last = list.getChildAt(list.childCount - 1)
+        val first = rows.isEmpty(); val last = list.getChildAt(list.childCount - 1); val away = far
         // El historial se lee entero cada vez, y casi todo ya está en pantalla: cada mensaje conserva su sitio, sus fotos y sus gráficos, y solo se pinta lo que cambia.
         if (rows.size != all.size || rows.indices.any { rows[it] !== all[it] }) {
-            val old = rows.indices.map { list.getChildAt(it) as Bubble }; val was = pair(rows, all); val stay = was.toSet()
+            val old = rows.indices.map(::slot); val was = pair(rows, all); val stay = was.toSet()
             old.forEachIndexed { i, b -> if (i !in stay) list.removeView(b) }; extras.again()
-            all.forEachIndexed { i, m -> if (was[i] >= 0) old[was[i]].m = m
-                else list.addView(Bubble(m), i, LinearLayout.LayoutParams(if (m.mine) WRAP else MATCH, WRAP).apply { gravity = Gravity.END }) }
+            all.forEachIndexed { i, m -> if (was[i] >= 0) old[was[i]].bubble.m = m
+                else list.addView(Slot(m), i, LinearLayout.LayoutParams(MATCH, WRAP)) }
             // Sin burbujas, lo que separa a uno de otro es el aire que hay entre los dos.
             all.forEachIndexed { i, m -> val v = list.getChildAt(i); val lp = v.layoutParams as LinearLayout.LayoutParams; val gap = dp(if (i == 0) 4 else if (m.mine != all[i - 1].mine) 20 else if (m.mine) 8 else 16); if (lp.topMargin != gap) { lp.topMargin = gap; v.requestLayout() } }
-            rows.clear(); rows += all
+            rows.clear(); rows += all; dates()
         }
-        var grew = false; for (i in rows.indices) if ((list.getChildAt(i) as Bubble).show() && i == rows.size - 1) grew = true
-        // Lo nuevo se enseña. Si estabas leyendo más arriba y solo crece la respuesta, no se mueve.
+        var grew = false; for (i in rows.indices) if (slot(i).bubble.show() && i == rows.size - 1) grew = true
+        // Lo nuevo se enseña. Si estabas leyendo más arriba y solo crece la respuesta, no se mueve; y si estás lejos, tampoco con un mensaje suyo.
         val fresh = grew && list.getChildAt(rows.size - 1) !== last
-        if (fresh || grew && end) follow = true
+        if (fresh && away && !all.last().mine) mark(true) else if (fresh || grew && end) follow = true
         // Lo que viene del historial ya tiene hora, y no se desliza: puede llegar tarde, con el chat recién abierto.
-        if (fresh && !first && all.last().at == 0L) glide = now() + 400
+        if (fresh && follow && !first && all.last().at == 0L) glide = now() + 400
     }
 
     /** Cada día tiene su frase entera: en otros idiomas no basta con cambiar el nombre del día. */
     private fun today() = listOf(tr("Feliz lunes"), tr("Feliz martes"), tr("Feliz miércoles"), tr("Feliz jueves"), tr("Feliz viernes"), tr("Feliz sábado"), tr("Feliz domingo"))[java.time.LocalDate.now().dayOfWeek.value - 1]
+
+    private fun slot(i: Int) = list.getChildAt(i) as Slot
+    /** Entre un día y otro se dice cuál es, y también dónde empieza una conversación nueva: lo de encima, tu agente ya no lo tiene delante. */
+    private fun dates() {
+        val now = java.time.LocalDate.now(); var day = now
+        fun name(d: java.time.LocalDate) = if (d == now) tr("Hoy") else if (d == now.minusDays(1)) tr("Ayer") else java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(Language.locale, if (d.year == now.year) "EEEdMMM" else "dMMMy"), Language.locale).format(d).replaceFirstChar { it.titlecase(Language.locale) }
+        // Si lo primero que se ve es de hoy, no hace falta decirlo. Tampoco que empieza una conversación, si no hay otra antes.
+        rows.forEachIndexed { i, m -> val d = if (m.at > 0) java.time.Instant.ofEpochMilli(m.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate() else now
+            slot(i).head(if (m.begins && (i > 0 || conversation.more)) name(d) + (if (m.at > 0) ", " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(m.at)) else "") + " · " + tr("Conversación nueva") else if (d != day) name(d) else ""); day = d }
+    }
+    /** El sitio de un mensaje: él y, si hace falta, la fecha encima. */
+    private inner class Slot(m: Msg) : LinearLayout(this@ChatActivity) {
+        val bubble = Bubble(m); private var line: TextView? = null
+        /** A qué altura está el mensaje. La fecha de encima puede salir después, y no debe empujarlo. */
+        val spot get() = list.top + top + bubble.top
+        init { orientation = VERTICAL; addView(bubble, LayoutParams(if (m.mine) WRAP else MATCH, WRAP).apply { gravity = Gravity.END }) }
+        fun head(s: String) {
+            if (s == line?.text?.toString().orEmpty()) return
+            if (s.isEmpty()) { removeView(line); line = null; return }
+            val v = line ?: text("", 13f).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(16)) }.also { line = it; addView(it, 0, LayoutParams(MATCH, WRAP)) }; v.text = s
+        }
+    }
 
     /** Lo ancho que puede ser lo que va dentro de una de tus burbujas. */
     private val snug get() = (resources.displayMetrics.widthPixels * .8f).toInt() - dp(32)

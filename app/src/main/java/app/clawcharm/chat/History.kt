@@ -26,9 +26,12 @@ object History {
 
     /** [model]: el que firmó la última respuesta. [from]: si OpenClaw ha empezado una conversación nueva, la hora de lo más antiguo que conserva; si no, 0. */
     class Read(val messages: List<Msg>, val model: String, val from: Long = 0)
-    fun read(all: JSONArray?): Read {
-        val out = mutableListOf<Msg>(); var model = ""
-        for (m in all.objects()) {
+    fun read(all: JSONArray?) = read(all.objects())
+    /** [starts]: lo primero es el principio de una conversación. */
+    fun read(all: List<JSONObject>, starts: Boolean = false): Read {
+        val out = mutableListOf<Msg>(); var model = ""; var begins = starts
+        for (m in all) {
+            if (Past.mark(m)) begins = true
             val role = m.optString("role"); if (role != "user" && role != "assistant") continue
             val mine = role == "user"
             var clips = if (mine) sentIn(m) else clipsIn(m); val files = if (mine) othersIn(m) else emptyList()
@@ -36,14 +39,14 @@ object History {
             val t = (if (mirror) clean(firstOf(m)) else if (!mine) answer(m, clips) else said(m, clips).let { if (files.isEmpty()) it else it.split(INSIDE, 2)[0].trim() }).ifEmpty { if (mine && clips.isEmpty()) noteIn(m) else "" }; if (t.isEmpty() && clips.isEmpty() && files.isEmpty()) continue
             if (!mine && m.optString("provider") != "openclaw") m.optString("model").takeIf { it.isNotEmpty() && it != "null" }?.let { model = it }
             val note = if (mine) HEARD.find(t) else null
-            if (note == null) { out += Msg(mine, t, clips = clips, at = at, of = own?.optString("runId").orEmpty(), mirror = mirror, press = if (mine) sentAs(own).let { if (it.startsWith("press:")) it.removePrefix("press:") else "" } else "", kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files)); continue }
+            if (note == null) { out += Msg(mine, t, clips = clips, at = at, of = own?.optString("runId").orEmpty(), mirror = mirror, press = if (mine) sentAs(own).let { if (it.startsWith("press:")) it.removePrefix("press:") else "" } else "", kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins); begins = false; continue }
             // De un audio, OpenClaw guarda dos mensajes: el archivo y lo que ha entendido. Se enseña uno.
             val file = out.lastOrNull()?.takeIf { it.mine && (it.text.startsWith(MIC) || it.text.isEmpty()) }
-            if (file != null && (clips.isEmpty() || file.clips.isEmpty() || clips.map { it.at } == file.clips.map { it.at })) { out.removeAt(out.lastIndex); clips = clips.ifEmpty { file.clips } }
-            out += Msg(true, listOf(note.groupValues[1].replace(ATTACHED, "").trim(), "$MIC " + note.groupValues[2].trim()).filter { it.isNotEmpty() }.joinToString("\n"), clips = clips, at = at, kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files))
+            if (file != null && (clips.isEmpty() || file.clips.isEmpty() || clips.map { it.at } == file.clips.map { it.at })) { out.removeAt(out.lastIndex); clips = clips.ifEmpty { file.clips }; begins = begins || file.begins }
+            out += Msg(true, listOf(note.groupValues[1].replace(ATTACHED, "").trim(), "$MIC " + note.groupValues[2].trim()).filter { it.isNotEmpty() }.joinToString("\n"), clips = clips, at = at, kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins); begins = false
         }
         // Conserva los últimos mensajes de antes: por eso no vale la hora de la marca.
-        val rows = all.objects(); val from = if (rows.any { it.optJSONObject("__openclaw")?.optString("kind") == "reset" }) rows.map { it.optLong("timestamp") }.filter { it > 0 }.minOrNull() ?: 0 else 0
+        val from = if (all.any(Past::mark)) all.map { it.optLong("timestamp") }.filter { it > 0 }.minOrNull() ?: 0 else 0
         return Read(out, model, from)
     }
     fun textOf(m: JSONObject?): String = when (val c = m?.opt("content")) {

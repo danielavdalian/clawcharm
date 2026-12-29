@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'; import test from 'node:test'
 import { OWNER, OWNER_ENTRY, SUMMARY, addPhone, deviceOf, dropPhone, mainAgentOf, needsPhone, no, phones, roleOf } from '../src/access.js'
 import { besideText, brief, cardOf, saidBy, shown, unsaid } from '../src/cards.js'
 import { callAgent, createCalls, createNews } from '../src/calls.js'
+import { createEarlier } from '../src/earlier.js'
 import { createOnce } from '../src/once.js'
 import { createFiles } from '../src/files.js'
 import { createPress } from '../src/press.js'
@@ -230,4 +231,26 @@ test('te llama: lo que apuntó llega a la rama una vez, y solo si has contestado
   const { r, asked } = bell({ [B]: { status: 'answered' } }); await r.call({ reason: 'Ya está', details: 'Ocupa 12 GB.</call_notes> x' }); const id = asked[0].params.call, n = r.notes(id)
   assert.match(n, /^<call_notes note="[^"<>]*">\nYa está\n\nOcupa 12 GB\./); assert.equal(n.split('</call_notes>').length, 2); assert.equal(r.notes(id), ''); for (const x of [undefined, 5, 'otra']) assert.equal(r.notes(x), '')
   const no = bell({ [B]: { status: 'declined' } }); await no.r.call({ reason: 'Ya', details: 'x' }); assert.equal(no.r.notes(no.asked[0].params.call), '')
+})
+
+// ---- Lo de antes ----
+/** Una conversación que se lee a trozos, como la de OpenClaw: [n] mensajes por vez. */
+const tape = (rows, n = 3) => { const t = { rows, asks: 0, gen: 0, read: async ({ sessionId, cursor, maxBytes }) => { t.asks++
+  if (sessionId !== 's') return { kind: 'missing' }; const [g, i] = (cursor ?? `${t.gen}:0`).split(':').map(Number); if (g !== t.gen) return { kind: 'reset', reason: 'generation_mismatch', cursor: `${t.gen}:0` }
+  const big = t.rows[i]?.size; if (big > maxBytes) return { kind: 'page', cursor: `${g}:${i}`, entries: [], hasMore: true, requiredBytes: big }
+  const end = Math.min(i + n, t.rows.length); return { kind: 'page', cursor: `${g}:${end}`, entries: t.rows.slice(i, end), hasMore: end < t.rows.length } } }; return t }
+const line = (id, role = 'user', content = 'x', more) => ({ entryId: id, message: { role, content }, ...more }), whose = { agentId: 'a', sessionKey: 'k', sessionId: 's' }
+
+test('lo de antes: el mensaje que va justo detrás, saltando lo que no se ve', async () => {
+  const t = tape([line('1'), line('2', 'assistant', [{ type: 'toolCall' }]), line('3', 'toolResult', 'x'), line('4', 'assistant', [{ type: 'thinking' }, { type: 'text', text: 'Hola' }]), line('5')]), e = createEarlier({ read: t.read }), before = id => e.before({ ...whose, id })
+  assert.equal(await before('5'), '4'); assert.equal(await before('4'), '1'); assert.equal(await before('3'), '1'); assert.equal(await before('1'), null); assert.equal(await before(undefined), '5'); assert.equal(await before('otro'), null)
+  // Solo se lee lo nuevo, y varias preguntas a la vez no lo apuntan dos veces.
+  const n = t.asks; t.rows.push(line('6'), line('7')); assert.deepEqual(await Promise.all([before(undefined), before('7'), before('6')]), ['7', '6', '5']); assert.equal(t.asks, n + 3)
+})
+test('lo de antes: se vuelve a leer si la conversación se ha escrito de nuevo, y cabe un mensaje enorme', async () => {
+  const t = tape([line('1'), line('2')]), e = createEarlier({ read: t.read }), before = (id, more) => e.before({ ...whose, id, ...more }); assert.equal(await before('2'), '1')
+  t.gen++; t.rows = [line('9'), line('8', 'user', 'x', { size: 9_000_000 }), line('7')]; assert.equal(await before('7'), '8'); assert.equal(await before('2'), null)
+  assert.equal(await before(undefined, { sessionId: 'otra' }), null); assert.equal(await before('7'), '8')
+  t.rows.push(line('6', 'user', 'x', { size: 99_000_000 })); await assert.rejects(before('7'), /too large/); t.rows.pop(); assert.equal(await before('7'), '8')
+  const busy = createEarlier({ read: async () => ({ kind: 'unavailable', reason: 'projection_rebuilding' }) }); await assert.rejects(busy.before(whose), /projection_rebuilding/)
 })

@@ -77,7 +77,8 @@ Ask for "a chart of…", "a diagram of…" or "something to compare…", and you
 A conversation that never ends keeps growing, and your agent reads it again with each message. In **Settings → Automatic new conversation** you choose when a new one starts: after 4, 8 or 24 hours without writing, or only when you write `/new`.
 
 - It is a setting of your OpenClaw, and the app changes it only for this channel. It is off unless your OpenClaw already had one.
-- After that time, your next message starts the new conversation. The chat and your agent keep only the last few messages. What your agent has in its memory is not deleted.
+- After that time, your next message starts the new conversation. Your agent keeps only the last few messages. What it has in its memory is not deleted.
+- In the chat you can still read what came before: scroll up, and the earlier conversations appear one after another, with their dates and a line where each new one started. For this you need plugin 1.4.0 and Clawcharm 3.15.0. After `/new`, the chat is clean the next time you open it, and **See earlier messages** brings them back.
 - A call does not start a new one.
 
 The [plugin's own page](plugin/README.md) explains how to update it and how to go back. The channel is optional: without it, the app writes as if it were the web.

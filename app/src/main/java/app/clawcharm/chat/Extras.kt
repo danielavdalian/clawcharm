@@ -54,6 +54,7 @@ object Pictures {
     /** Cuánto ocupa cada una en pantalla. Se recuerda al cerrar el chat: es solo una medida. */
     val sizes = object : LinkedHashMap<String, Pair<Int, Int>>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Int, Int>>?) = size > 200 }
     fun close() { turn++; kept.clear(); files.clear() }
+    fun has(f: Attached) = f.id in kept
     fun load(f: Attached, done: (Bitmap?) -> Unit) {
         kept[f.id]?.let { return done(it) }
         draw(f, SMALL) { p -> if (p != null) { kept[f.id] = p; while (kept.size > 1 && kept.values.sumOf { it.byteCount } > KEEP) kept.remove(kept.keys.first()) }; done(p) }
@@ -115,6 +116,16 @@ class Extras(private val c: Context, whole: Int, private val pretty: (String) ->
     private val lost = LinkedHashMap<View, () -> Unit>()
     /** Vuelve a pedirlas: el historial acaba de llegar, así que ya hay conexión. */
     fun again() { val l = lost.values.toList(); lost.clear(); l.forEach { it() } }
+    /** Una foto de la conversación. En una larga no caben todas en memoria: solo están puestas las que quedan cerca de lo que se ve. */
+    private class Shot(val put: () -> Unit, val drop: () -> Unit) { var on = false }
+    private val shots = LinkedHashMap<View, Shot>()
+    /** Lo que se ve es [window]: pone las fotos que tiene cerca y quita las que han quedado lejos. */
+    fun sight(window: View) {
+        val p = IntArray(2); window.getLocationInWindow(p); val top = p[1]; val h = window.height; if (h == 0) return
+        shots.keys.removeAll { !it.isAttachedToWindow }
+        for ((v, s) in shots) { v.getLocationInWindow(p); val far = maxOf(top - (p[1] + v.height), p[1] - (top + h), 0)
+            if (!s.on && far < 2 * h) { s.on = true; s.put() } else if (s.on && far > 4 * h) { s.on = false; s.drop() } }
+    }
     private fun picture(f: Attached, wide: Int): View = ImageView(c).apply {
         adjustViewBounds = true; maxHeight = c.dp(320); maxWidth = most(wide); minimumHeight = c.dp(96); minimumWidth = c.dp(96); background = c.round(R.color.sc, 16); clipToOutline = true; contentDescription = tr("Foto: %s", f.name)
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
@@ -124,15 +135,18 @@ class Extras(private val c: Context, whole: Int, private val pretty: (String) ->
         // Si no ha llegado, prueba alguna vez más: puede haberle pillado cambiando de wifi a datos. Tocarla también lo intenta.
         var tries = 0
         fun load() { Pictures.load(f) { b ->
+            if (shots[this]?.on == false) return@load
             adjustViewBounds = b != null
             if (b != null) { scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(b); setOnClickListener { see(f) } } else { scaleType = ImageView.ScaleType.CENTER; setImageResource(R.drawable.i_close); setOnClickListener { load() }; lost[this] = ::load; if (++tries <= 3) postDelayed({ if (lost.remove(this) != null) load() }, 3000L * tries) }
         } }
-        load()
+        val shot = Shot(::load) { lost.remove(this); Pictures.sizes[key]?.let { (w, h) -> minimumWidth = w; minimumHeight = h }; setImageDrawable(null) }; shots[this] = shot
+        // Si ya está en el móvil, sale desde el principio.
+        if (Pictures.has(f)) { shot.on = true; load() }
     }
     private var viewer: Viewer? = null
     private fun see(f: Attached) { viewer?.close(); viewer = Viewer(c, f, ::save).apply { show() } }
     /** Al salir del chat no puede quedarse una foto delante, ni un gráfico en marcha. */
-    fun close() { viewer?.close(); viewer = null; lost.clear(); charts.close() }
+    fun close() { viewer?.close(); viewer = null; lost.clear(); shots.clear(); charts.close() }
     /** Los que ya has guardado, y dónde: volver a tocarlos los abre. */
     private val here = HashMap<String, Uri>()
     private fun file(f: Attached, wide: Int): View {

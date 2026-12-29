@@ -32,6 +32,8 @@ class Channel(
     var uploads: JSONObject? = null; private set
     /** La herramienta con la que tu agente puede llamarte, o vacío si es de antes de que la hubiera. */
     var caller = ""; private set
+    /** Sabe decir por dónde sigue la conversación hacia atrás. Antes de la 1.4.0 del complemento, no. */
+    var digs = false; private set(v) { if (field != v) { field = v; changed() } }
     /** Se está apuntando este móvil. */
     var busy = false; private set(v) { field = v; changed() }
 
@@ -58,7 +60,7 @@ class Channel(
         }
     }
     private fun seen(r: JSONObject, owner: Boolean) {
-        kept = r.optString("summary"); uploads = r.optJSONObject("uploads"); caller = r.optString("tool"); if (busy) return
+        kept = r.optString("summary"); uploads = r.optJSONObject("uploads"); caller = r.optString("tool"); digs = r.optBoolean("earlier"); if (busy) return
         if (!owner) { out = r.optString("role") != "summary"; state = if (on && !out) State.READY else State.OFFERED; return }
         if (!ready(r)) { state = State.OFFERED; return leave() }
         use(r); if (out || kept != text()) save { _, _ -> }
@@ -114,10 +116,12 @@ class Channel(
     /** Este móvil se va: el canal deja de aceptarlo. Si no se puede, se sigue igual, porque después se da de baja el móvil entero. */
     fun forget(then: () -> Unit) { if (net.owner.has("clawcharm.forget")) net.owner.request("clawcharm.forget", me(), 8000) { _, _ -> then() } else then() }
     /** Otro OpenClaw, o ninguno. */
-    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; uploads = null; out = false; renewal = null; state = State.UNKNOWN }
+    fun reset() { turns.keys.toList().forEach { turns[it] = turns.getValue(it) + 1 }; saved.setChannel("", ""); kept = ""; uploads = null; digs = false; out = false; renewal = null; state = State.UNKNOWN }
 
     companion object {
         const val WHO = "clawcharm.who"
+        /** Cómo se instala y se actualiza el complemento. */
+        const val GUIDE = "https://github.com/danielavdalian/clawcharm/tree/main/plugin"
         private const val AGENT = "{agent}"
         private const val STARTING = 60_000L; private const val ENROL = 60_000L
         /** Tu OpenClaw no conoce ese método. A la conexión sin huella se lo dice de otra forma: que le falta permiso para algo que no sabe qué es. */

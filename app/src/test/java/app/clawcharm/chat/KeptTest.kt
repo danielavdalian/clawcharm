@@ -69,6 +69,10 @@ class KeptTest {
         // Tras empezar de cero tampoco vuelve lo anterior.
         assertEquals(listOf("/new", "Lista"), merge(emptyList(), old + kept("m2", 5000, "Lista").put("said", "/new")).map { it.text })
     }
+    @Test fun `si has subido a leer lo de antes de empezar de cero, sus botones están ahí`() {
+        val rows = listOf(you("Uno", 1_000_000, "a"), you("Dos", 9_000_000, "b")); val all = listOf(kept("m1", 1_100_000, "Vieja").buttons("Sí"), kept("m2", 5_000_000, "Lista").put("said", "/new"))
+        assertEquals(listOf("Uno", "Vieja", "/new", "Lista", "Dos"), merge(rows, all).map { it.text })
+    }
     @Test fun `lo que no se entiende se salta`() {
         assertNull(Kept.read(JSONObject().put("text", "x"))); assertTrue(Kept.all(null).isEmpty()); assertTrue(Kept.read(kept("a", 1, "Hola"))!!.plain)
     }

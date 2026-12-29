@@ -5,6 +5,7 @@ import { listAgentIds, resolveDefaultAgentId } from 'openclaw/plugin-sdk/agent-r
 import { defineChannelPluginEntry } from 'openclaw/plugin-sdk/channel-core'
 import { listDevicePairing } from 'openclaw/plugin-sdk/device-bootstrap'
 import { createOutboundPayloadPlan } from 'openclaw/plugin-sdk/channel-outbound'
+import { readSessionTranscriptVisibleMessageDelta } from 'openclaw/plugin-sdk/context-engine-transcript-runtime'
 import { agentControlText } from 'openclaw/plugin-sdk/interactive-runtime'
 import { getAgentScopedMediaLocalRootsForSources } from 'openclaw/plugin-sdk/media-local-roots'
 import { applySessionEntryPatch, getSessionEntryAsync } from 'openclaw/plugin-sdk/session-store-runtime'
@@ -13,6 +14,7 @@ import { ID, OWNER, SUMMARY, addPhone, deviceOf, dropPhone, isDevice, mainAgentO
 import { TEMPLATE, conversation, createChannel, fit } from './src/channel.js'
 import { createCalls, createNews } from './src/calls.js'
 import { brief } from './src/cards.js'
+import { createEarlier } from './src/earlier.js'
 import { createOnce } from './src/once.js'
 import { MAX_FILE } from './src/files.js'
 import { createOutbox, reading } from './src/outbox.js'
@@ -132,7 +134,7 @@ export default defineChannelPluginEntry({
     const key = v => typeof v === 'string' && /^[\w-]{8,80}$/.test(v) ? v : null
     const denied = no('FORBIDDEN', 'This device is not in channels.clawcharm.allowFrom')
 
-    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, tool: TOOL, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, uploads: { files: MAX_COUNT, file: MAX_UP, all: MAX_ALL }, summary: role ? await summaries.lookup(device) ?? '' : '' }))
+    method('who', 'operator.read', async ({ device, role }) => ({ ok: true, version: 1, role, tool: TOOL, earlier: true, owner: ownerKnown(cfg()), agent: mainAgent(), session: TEMPLATE, uploads: { files: MAX_COUNT, file: MAX_UP, all: MAX_ALL }, summary: role ? await summaries.lookup(device) ?? '' : '' }))
 
     // Alta y baja: solo la conexión de propietario, que ya aprobaste en tu equipo y va tras tu huella.
     method('enrol', 'operator.admin', async ({ device, p }) => {
@@ -197,7 +199,15 @@ export default defineChannelPluginEntry({
     })
 
     // Lo que OpenClaw no guarda en la conversación: lo leen las dos conexiones del móvil.
-    method('outbox', 'operator.read', async ({ role, p }) => role ? { ok: true, messages: await outbox.list(String(p.sessionKey ?? '')) } : denied)
+    method('outbox', 'operator.read', async ({ role, p }) => role ? { ok: true, messages: await outbox.list(String(p.sessionKey ?? ''), Number.isFinite(p.since) ? p.since : undefined) } : denied)
+    // Junto a qué mensaje sigue la conversación hacia atrás. Solo da su nombre: leerlo es cosa de OpenClaw, con los permisos de quien lo pide.
+    const earlier = createEarlier({ read: readSessionTranscriptVisibleMessageDelta })
+    method('earlier', 'operator.read', async ({ role, p }) => {
+      if (!role) return denied
+      const agentId = agentOf(p.agentId); if (!agentId) return no('INVALID_REQUEST', 'unknown agent'); if (p.before !== undefined && !key(p.before)) return no('INVALID_REQUEST', 'before: expected a message id')
+      const sessionKey = conversation(agentId), sessionId = (await getSessionEntryAsync({ agentId, sessionKey }))?.sessionId, messageId = sessionId ? await earlier.before({ agentId, sessionKey, sessionId, id: p.before }) : null
+      return messageId ? { ok: true, sessionId, messageId } : { ok: true }
+    })
     method('file', 'operator.read', async ({ role, p }) => {
       if (!role) return denied
       const r = key(p.id) && Number.isInteger(p.offset ?? 0) && (p.offset ?? 0) >= 0 ? await outbox.part(p.id, p.offset ?? 0) : null; return r ? { ok: true, ...r } : no('INVALID_REQUEST', 'unknown file')
