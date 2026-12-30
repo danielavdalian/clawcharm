@@ -21,9 +21,11 @@ import org.json.JSONObject
 /**
  * Un mensaje. [local]: un aviso de la app que tu OpenClaw no conoce. [clips]: los audios que trae. [kept]: los botones y archivos que guarda el canal.
  * Del historial, además: [at], cuándo; [of], de qué respuesta es; [mirror], que salió por el canal; [press], el botón que pulsaste; [begins], que con él empieza una conversación nueva.
+ * [id]: el nombre con el que mandaste uno tuyo. [waiting]: es un audio que aún no ha llegado, y su texto lo pone la app.
  */
 class Msg(val mine: Boolean, var text: String, val run: String? = null, val local: Boolean = false, var clips: List<Clip> = emptyList(),
-    val at: Long = 0, val of: String = "", val mirror: Boolean = false, val press: String = "", var kept: List<Kept> = emptyList(), val begins: Boolean = false) {
+    val at: Long = 0, val of: String = "", val mirror: Boolean = false, val press: String = "", var kept: List<Kept> = emptyList(), val begins: Boolean = false, val id: String = "") {
+    var waiting = false
     val sounds get() = if (kept.isEmpty()) clips else clips + kept.flatMap { it.clips }
 }
 
@@ -145,7 +147,7 @@ class Conversation(
     /** Cuántos de [messages] salen de ahí. Detrás va lo que aún no cuenta tu OpenClaw: lo que acabas de mandar, lo que está llegando o un fallo. */
     private var settledCount = 0
     /** Es otra conversación, o aún no se sabe cuál. */
-    private fun afresh() { loaded = false; past.clear(); settledCount = 0; dig = null; balked = false; behind = false }
+    private fun afresh() { loaded = false; past.clear(); settledCount = 0; dig = null; balked = false; behind = false; raw.clear(); owed.clear() }
     fun loadHistory() {
         val g = wire() ?: return; val k = key
         if (!Channel.owns(k)) return read(g, k)
@@ -181,7 +183,29 @@ class Conversation(
         if (h.messages.any { m -> m.kept.any { l -> l.files.any { it.id in just && it.at.isNotEmpty() } } }) just.clear()
         // Lo que ya va en uno que está llegando no se pone otra vez.
         val there = live.flatMap { m -> m.kept.map { it.id } }.toSet(); val kept = stored.values.filter { it.id !in there }; val l = if (kept.isEmpty()) h.messages else Kept.merge(h.messages, kept, past.whole, h.from)
-        messages.clear(); messages += l; settledCount = l.size; messages += live
+        val still = owed.map { it.m }; val all = l.toMutableList(); owed.removeAll { !it.keep(all) }
+        messages.clear(); messages += all; settledCount = all.size; messages += live.filter { it !in still }
+    }
+
+    // ---- Lo que solo se oye ----
+    /** Una respuesta que tu agente ha escrito solo para que se oiga: [words]. Su audio llega unos segundos después, y hasta entonces OpenClaw no la guarda. [after]: detrás de qué va, que es tu mensaje. Si lo mandaste desde otro sitio no se sabe hasta que se lee. */
+    private inner class Owed(val m: Msg, val words: String, private var after: Msg?) {
+        private var placed = false
+        /** La pone en su sitio. Devuelve si aún hace falta: no, si ya está su audio o si tu mensaje ha dejado de verse. */
+        fun keep(l: MutableList<Msg>): Boolean {
+            if (l.any { x -> x.sounds.isNotEmpty() && (x.of == m.run || x.kept.any { it.run == m.run }) }) return false
+            val a = after ?: l.lastOrNull()?.also { after = it }; val i = if (a == null) -1 else l.indexOfLast { if (a.id.isEmpty()) it.at == a.at && it.mine == a.mine else it.id == a.id }
+            // Tu mensaje puede no estar guardado todavía.
+            if (i < 0) { if (!placed) l += m; return !placed }
+            placed = true; l.add((i + 1 until l.size).firstOrNull { l[it].mine } ?: l.size, m); return true
+        }
+        /** Su audio no llega: que al menos se pueda leer. */
+        fun tell() { m.text = words; m.waiting = false }
+    }
+    private val owed = mutableListOf<Owed>()
+    private fun owe(m: Msg, words: String) {
+        val o = Owed(m, words, messages.lastOrNull { it !== m && !it.local }?.takeIf { it.mine && m.run in mineRuns }); owed += o; m.text = tr("Preparando el audio"); m.waiting = true
+        timer.after(VOICE) { if (o in owed) { o.tell(); changed() } }
     }
 
     // ---- Lo de antes ----
@@ -231,7 +255,7 @@ class Conversation(
         }
     }
     /** Lo último que habéis hablado. */
-    fun recent(n: Int) = messages.filter { !it.local && it.text.isNotBlank() }.takeLast(n)
+    fun recent(n: Int) = messages.filter { !it.local && !it.waiting && it.text.isNotBlank() }.takeLast(n)
 
     // ---- Lo que llega de OpenClaw ----
     private val seen = object : LinkedHashMap<String, Int>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Int>?) = size > 60 }
@@ -246,6 +270,8 @@ class Conversation(
         // Lo que hablas con tu agente en otro sitio, como Telegram, es de allí: ni entra en este chat ni avisa.
         if (p.optString("sessionKey") != key) return
         val run = p.optString("runId"); val seq = p.optInt("seq", -1); val k = "$name$run"
+        // Iba a contestar solo con la voz, y tu OpenClaw no la tiene encendida: dice que no hay respuesta, pero sí la hay. Lo cuenta otra vez desde el principio, así que va antes de mirar el orden.
+        if (History.nothing(p.optJSONObject("message"))) owed.firstOrNull { it.m.run == run }?.let { it.tell(); return changed() }
         // Propietario y limitada reciben lo mismo: cada paso se aplica una sola vez.
         if (seq >= 0) { if (seq <= (seen[k] ?: -1)) return; seen[k] = seq }
         lastEventAt = timer.now
@@ -267,34 +293,34 @@ class Conversation(
         mood = if (phase in listOf("result", "end")) Mood.THINK else Mood.WORK
         watcher.mood(mood); changed()
     }
+    /** Lo que va llegando de cada respuesta, tal cual. */
+    private val raw = HashMap<String, String>()
     private fun answers(run: String, p: JSONObject) {
         val m = messages.lastOrNull { it.run == run && !it.mine }
         when (p.optString("state")) {
             "status" -> { this.run = run; if (mood != Mood.WORK && mood != Mood.TALK) mood = Mood.THINK; watcher.mood(mood) }
             "delta" -> {
                 this.run = run
-                val x = m ?: Msg(false, "", run).also { messages += it }
                 val whole = p.optJSONObject("message")?.let(History::textOf)
-                x.text = when {
-                    !whole.isNullOrEmpty() -> History.bare(whole)
-                    p.optBoolean("replace") -> p.optString("deltaText")
-                    else -> x.text + p.optString("deltaText")
-                }
-                mood = Mood.TALK; watcher.heard(run, x.text, false)
+                val t = if (!whole.isNullOrEmpty()) whole else if (p.optBoolean("replace")) p.optString("deltaText") else raw[run].orEmpty() + p.optString("deltaText"); raw[run] = t
+                val text = History.bare(t, true); if (m != null) m.text = text else if (text.isNotEmpty()) messages += Msg(false, text, run)
+                mood = Mood.TALK; watcher.heard(run, History.voice(t, true), false)
             }
             "final" -> {
-                val clips = History.clipsIn(p.optJSONObject("message"))
-                val text = History.answer(p.optJSONObject("message"), clips).ifEmpty { History.bare(History.clean(m?.text.orEmpty())) }; val told = brief(text, clips, m?.kept.orEmpty())
-                if (told.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) { m.text = text; m.clips = clips } else messages += Msg(false, text, run, clips = clips)
+                val got = p.optJSONObject("message"); val clips = History.clipsIn(got)
+                val t = History.said(got, clips).takeIf { History.voice(it).isNotEmpty() } ?: History.clean(raw[run] ?: m?.text.orEmpty()); raw.remove(run)
+                val text = History.bare(t); val words = if (text.isEmpty() && clips.isEmpty() && m?.kept.isNullOrEmpty()) History.aloud(t).spoken else ""; val told = if (words.isEmpty()) brief(text, clips, m?.kept.orEmpty()) else History.noteLabel(null)
+                if (words.isNotEmpty()) owe(m ?: Msg(false, "", run).also { messages += it }, words)
+                else if (told.isEmpty()) { if (m != null) messages.remove(m) } else if (m != null) { m.text = text; m.clips = clips } else messages += Msg(false, text, run, clips = clips)
                 finish(run)
                 if (told.isNotEmpty() && !open && !calls()) unread = true
                 if (told.isNotEmpty()) arrived(key, told, run in mineRuns)
-                watcher.heard(run, text, true)
+                watcher.heard(run, History.voice(t), true)
                 // Si la conversación siguió desde otro sitio, así aparece también lo que se escribió allí.
                 if (run !in mineRuns) soon(800)
             }
-            "aborted" -> { finish(run); messages.removeAll { it.run == run && !it.mine && it.text.isBlank() }; watcher.heard(run, "", true) }
-            "error" -> fail(p.optString("errorMessage").ifEmpty { tr("Tu agente no ha podido responder.") }, run)
+            "aborted" -> { raw.remove(run); finish(run); messages.removeAll { it.run == run && !it.mine && it.text.isBlank() }; watcher.heard(run, "", true) }
+            "error" -> { raw.remove(run); fail(p.optString("errorMessage").ifEmpty { tr("Tu agente no ha podido responder.") }, run) }
         }
         changed()
     }
@@ -315,6 +341,7 @@ class Conversation(
         if (!here) { if (k.own) arrived(from, news, false); return }
         lastEventAt = timer.now; if (!k.plain) stored[id] = k
         val m = if (k.run.isEmpty() || k.said.isNotEmpty()) null else messages.lastOrNull { !it.mine && (it.run == k.run || it.of == k.run) }
+        if (m != null && k.clips.isNotEmpty() && owed.removeAll { it.m === m }) { m.text = ""; m.waiting = false }
         if (m != null) m.kept += k else messages += Msg(false, k.text, k.run.ifEmpty { null }, at = k.at, kept = if (k.plain) emptyList() else listOf(k))
         // Lo que acompaña a una respuesta no avisa: ya avisa ella.
         if (k.own || k.said.isNotEmpty()) { if (!open && !calls()) unread = true; arrived(key, news, run in mineRuns) }
@@ -378,7 +405,7 @@ class Conversation(
     fun send(text: String, viaLimited: Boolean = false, voice: Boolean = false, hint: String = "", queueMode: String? = null, audio: JSONObject? = null, clip: Clip? = null, files: List<Picked> = emptyList(), id: String = UUID.randomUUID().toString(), done: () -> Unit = {}) {
         messages.removeAll { it.local }
         val (heard, seen) = files.partition { it.kind == "audio" }
-        val m = Msg(true, text, clips = listOfNotNull(clip) + heard.mapIndexed { i, _ -> Clip(Clip.sent(id, i), 0) }, kept = Attached.together(id, seen.mapIndexed { i, f -> Attached(Attached.sent(id, i), f.name, f.kind, f.mime, f.bytes.size.toLong(), whole = true) })); messages += m
+        val m = Msg(true, text, clips = listOfNotNull(clip) + heard.mapIndexed { i, _ -> Clip(Clip.sent(id, i), 0) }, kept = Attached.together(id, seen.mapIndexed { i, f -> Attached(Attached.sent(id, i), f.name, f.kind, f.mime, f.bytes.size.toLong(), whole = true) }), id = id); messages += m
         if (seen.isNotEmpty()) { just.clear(); seen.forEachIndexed { i, f -> just[Attached.sent(id, i)] = f.bytes } }
         if (run == null) mood = Mood.THINK
         val o = Out(id, hint + text, viaLimited, voice, queueMode, audio, files, m, done); pending += o; net.tidy()
@@ -510,6 +537,8 @@ class Conversation(
         const val FEW = 16
         /** Los que se guardan con el chat cerrado. */
         const val ENOUGH = 80
+        /** Lo que se espera un audio antes de enseñar lo que dice. */
+        const val VOICE = 20_000L
         /** Lo que sube de una vez. Con trozos pequeños, lo demás que viaja por la misma conexión no espera. */
         const val PART = 384 * 1024
         val KEPT = listOf("model", "modelProvider", "modelOverrideSource", "thinkingOptions", "thinkingDefault", "thinkingLevel")

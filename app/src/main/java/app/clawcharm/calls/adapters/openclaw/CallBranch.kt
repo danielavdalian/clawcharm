@@ -108,11 +108,11 @@ class CallBranch(
             "status" -> { own = run; if (mood != Mood.WORK && mood != Mood.TALK) mood = Mood.THINK; watcher.mood(mood) }
             "delta" -> {
                 own = run; val whole = p.optJSONObject("message")?.let(History::textOf)
-                val t = if (!whole.isNullOrEmpty()) History.bare(whole) else if (p.optBoolean("replace")) p.optString("deltaText") else texts[run].orEmpty() + p.optString("deltaText")
-                texts[run] = t; mood = Mood.TALK; watcher.heard(run, t, false)
+                val t = if (!whole.isNullOrEmpty()) whole else if (p.optBoolean("replace")) p.optString("deltaText") else texts[run].orEmpty() + p.optString("deltaText")
+                texts[run] = t; mood = Mood.TALK; watcher.heard(run, History.voice(t, true), false)
             }
             "final" -> {
-                over(run, History.answer(p.optJSONObject("message"), emptyList()).ifEmpty { ending(History.bare(History.clean(texts[run].orEmpty())), written[run].orEmpty()) })
+                over(run, History.voice(History.said(p.optJSONObject("message"), emptyList())).ifEmpty { ending(History.voice(History.clean(texts[run].orEmpty())), written[run].orEmpty()) })
             }
             "aborted" -> over(run, "")
             "error" -> { over(run, null); watcher.failed(p.optString("errorMessage").ifEmpty { tr("Tu agente no ha podido responder.") }, run in mine) }

@@ -39,11 +39,11 @@ object History {
             val t = (if (mirror) clean(firstOf(m)) else if (!mine) answer(m, clips) else said(m, clips).let { if (files.isEmpty()) it else it.split(INSIDE, 2)[0].trim() }).ifEmpty { if (mine && clips.isEmpty()) noteIn(m) else "" }; if (t.isEmpty() && clips.isEmpty() && files.isEmpty()) continue
             if (!mine && m.optString("provider") != "openclaw") m.optString("model").takeIf { it.isNotEmpty() && it != "null" }?.let { model = it }
             val note = if (mine) HEARD.find(t) else null
-            if (note == null) { out += Msg(mine, t, clips = clips, at = at, of = own?.optString("runId").orEmpty(), mirror = mirror, press = if (mine) sentAs(own).let { if (it.startsWith("press:")) it.removePrefix("press:") else "" } else "", kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins); begins = false; continue }
+            if (note == null) { out += Msg(mine, t, clips = clips, at = at, of = runOf(own), mirror = mirror, press = if (mine) sentAs(own).let { if (it.startsWith("press:")) it.removePrefix("press:") else "" } else "", kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins, id = if (mine) sentAs(own) else ""); begins = false; continue }
             // De un audio, OpenClaw guarda dos mensajes: el archivo y lo que ha entendido. Se enseña uno.
             val file = out.lastOrNull()?.takeIf { it.mine && (it.text.startsWith(MIC) || it.text.isEmpty()) }
             if (file != null && (clips.isEmpty() || file.clips.isEmpty() || clips.map { it.at } == file.clips.map { it.at })) { out.removeAt(out.lastIndex); clips = clips.ifEmpty { file.clips }; begins = begins || file.begins }
-            out += Msg(true, listOf(note.groupValues[1].replace(ATTACHED, "").trim(), "$MIC " + note.groupValues[2].trim()).filter { it.isNotEmpty() }.joinToString("\n"), clips = clips, at = at, kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins); begins = false
+            out += Msg(true, listOf(note.groupValues[1].replace(ATTACHED, "").trim(), "$MIC " + note.groupValues[2].trim()).filter { it.isNotEmpty() }.joinToString("\n"), clips = clips, at = at, kept = Attached.together(sentAs(own).ifEmpty { "$at" }, files), begins = begins, id = file?.id.orEmpty().ifEmpty { sentAs(own) }); begins = false
         }
         // Conserva los últimos mensajes de antes: por eso no vale la hora de la marca.
         val from = if (all.any(Past::mark)) all.map { it.optLong("timestamp") }.filter { it > 0 }.minOrNull() ?: 0 else 0
@@ -56,12 +56,20 @@ object History {
     }
     /** Lo que mandó tu agente. Detrás, OpenClaw añade una nota si llevaba un archivo. */
     private fun firstOf(m: JSONObject) = (m.opt("content") as? JSONArray).objects().firstOrNull { it.optString("type") == "text" }?.optString("text")?.takeIf { it != ELSEWHERE }.orEmpty()
+    /** De qué respuesta es. Un audio que OpenClaw añade después solo lo dice en su clave. */
+    private fun runOf(own: JSONObject?) = own?.optString("runId").orEmpty().ifEmpty { own?.optString("idempotencyKey").orEmpty().substringBefore(":assistant-media:", "") }
     /** El nombre con el que salió un mensaje tuyo. Por el canal, OpenClaw le pone otro delante. */
     private fun sentAs(own: JSONObject?) = own?.optJSONObject("transport")?.optString("messageId").orEmpty().ifEmpty { own?.optString("idempotencyKey").orEmpty().removeSuffix(":user") }
     fun clean(t: String) = CallHint.strip(t).trim().let { if (it in SILENT) "" else it }
     /** Una respuesta de tu agente, sin las rutas de lo que la acompaña. */
     fun answer(m: JSONObject?, clips: List<Clip>) = bare(said(m, clips))
-    fun bare(t: String) = t.replace(MEDIA, "").trim()
+    /** Lo que se lee de una respuesta. [live]: aún está llegando. */
+    fun bare(t: String, live: Boolean = false) = aloud(t, live).shown.trim()
+    /** Lo que se dice de ella en una llamada. */
+    fun voice(t: String, live: Boolean = false) = aloud(t, live).voice.trim()
+    fun aloud(t: String, live: Boolean = false) = Aloud.of(t.replace(MEDIA, ""), live)
+    /** OpenClaw avisa de que no ha salido ninguna respuesta. */
+    fun nothing(m: JSONObject?) = (m?.opt("content") as? JSONArray).objects().any { it.optBoolean("openclawStatusNotice") }
     /** El texto de un mensaje que quizá trae audios. */
     fun said(m: JSONObject?, clips: List<Clip>) = clean(textOf(m)).let { if (clips.isNotEmpty() && it in EMPTY) "" else it }
     /** Los audios que trae un mensaje de tu agente. */

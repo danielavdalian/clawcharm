@@ -476,7 +476,7 @@ open class ChatActivity : Activity() {
     private inner class Bubble(var m: Msg) : LinearLayout(this@ChatActivity) {
         private val body = text("", if (m.local && !m.mine) 14f else 16f, if (m.local && !m.mine) R.color.onv else R.color.on).apply {
             if (m.mine) maxWidth = snug; setTextIsSelectable(true); setLinkTextColor(getColor(if (m.mine) R.color.on else R.color.primary)) }
-        private var said: String? = null; private var had = ""
+        private var said: String? = null; private var had = ""; private var pale = m.local && !m.mine
         init {
             orientation = VERTICAL; addView(body, LayoutParams(WRAP, WRAP))
             if (m.mine) background = round(R.color.highest, 22)
@@ -485,6 +485,7 @@ open class ChatActivity : Activity() {
         fun show(): Boolean {
             val has = m.sounds.joinToString { "${it.id}${it.at}${it.ms}" } + "|" + extras.mark(m); val new = said != m.text || had != has
             if (said != m.text) { said = m.text; body.text = pretty(m.text) }
+            (m.waiting || m.local && !m.mine).let { if (pale != it) { pale = it; body.setTextColor(getColor(if (it) R.color.onv else R.color.on)) } }
             if (had != has) {
                 had = has; removeViews(1, childCount - 1)
                 for (c in m.sounds) addView(ClipView(this@ChatActivity, c.id, { c.ms }) { conversation.fetch(c, it) }, LayoutParams(dp(232), WRAP).apply { if (m.text.isNotEmpty()) topMargin = dp(6) })

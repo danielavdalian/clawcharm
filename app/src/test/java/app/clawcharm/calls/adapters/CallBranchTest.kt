@@ -77,6 +77,13 @@ class CallBranchTest {
         event("r1", "delta", "Voy", 1); event("r2", "final", null, 1); assertEquals("r1", line.run); assertEquals(1, heard.size); event("r1", "final", "Voy con el uno.", 2)
         event("r3", "delta", "Primero.\n\nY lue", 1); wrote("r3", "Y luego acabo."); event("r3", "final", null, 2); assertEquals(Triple("r3", "Primero.\n\nY luego acabo.", true), heard.last()); assertFalse(line.busy)
     }
+    @Test fun `lo que tu agente escribe solo para que se oiga se dice, sin sus marcas`() {
+        plugin(); call(); line.say("Hola", "", null); started("r1"); event("r1", "delta", "[[tts:te", 1); event("r1", "delta", "[[tts:text]]Hola, A", 2); event("r1", "delta", "[[tts:text]]Hola, Ana.[[/tts:te", 3); event("r1", "final", "[[tts:text]]Hola, Ana.[[/tts:text]]", 4)
+        assertEquals(listOf("", "Hola, A", "Hola, Ana.", "Hola, Ana."), heard.map { it.second })
+        // En cola, el final llega sin texto, y OpenClaw solo guarda el audio.
+        event("r2", "delta", "[[tts:text]]Y adiós.[[/tts:text]]", 1); wrote("r2", ""); event("r2", "final", null, 2); assertEquals(Triple("r2", "Y adiós.", true), heard.last())
+        event("r3", "delta", "Escrito.\n[[tts:text]]Hablado", 1); assertEquals("Escrito.", heard.last().second)
+    }
     @Test fun `lo que pasa en otras llamadas no entra ni en esta ni en el chat`() { plugin(); call(); assertTrue(event("x", "final", "Hola", 1, "agent:main:clawcharm:call:00000000-otra")); assertFalse(event("y", "final", "Hola", 1, chat)); assertTrue(heard.isEmpty()) }
     @Test fun `una frase que se queda a medias se repite con la misma clave`() {
         plugin(); call(); line.say("Hola", "", null); val a = owner.last("chat.send"); a.cb(null, GwError("CLOSED", "x", null, null)); timer.run(2000); val b = owner.last("chat.send"); assertEquals(2, owner.all("chat.send").size)

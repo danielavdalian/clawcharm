@@ -195,6 +195,79 @@ class ConversationTest {
         net.owner.answers["chat.history"] = { GwError("INVALID_REQUEST", "no", null, null) }; talk.loadHistory(); assertTrue(talk.loaded)
     }
 
+    // ---- Lo que solo se oye ----
+    private val aloud = "[[tts:text]]¡Hola, Ana! ¿Qué necesitas?[[/tts:text]]"
+    /** Lo que guarda OpenClaw: lo tuyo, con el nombre con el que salió, y lo de tu agente. */
+    private fun stored(vararg rows: JSONObject) { net.owner.answers["chat.history"] = { JSONObject().put("messages", JSONArray(rows.toList())) }; net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray()) } }
+    private fun yours(text: String, id: String, at: Long) = JSONObject().put("role", "user").put("content", text).put("timestamp", at).put("__openclaw", JSONObject().put("transport", JSONObject().put("messageId", id)))
+    private fun theirs(at: Long, vararg b: JSONObject) = JSONObject().put("role", "assistant").put("content", JSONArray(b.toList())).put("timestamp", at)
+    /** El audio que OpenClaw añade después. De qué respuesta es solo lo dice su clave. */
+    private fun voiced(at: Long, run: String, id: String) = theirs(at, audio(id)).put("__openclaw", JSONObject().put("idempotencyKey", "$run:assistant-media:1"))
+    private fun delta(run: String, seq: Int, more: String, whole: String? = null) = talk.event("chat", JSONObject().put("sessionKey", K).put("runId", run).put("seq", seq).put("state", "delta").put("deltaText", more).apply { if (whole != null) put("message", JSONObject().put("role", "assistant").put("content", whole)) })
+    private fun texts() = talk.messages.map { it.text }
+    /** Mandas un mensaje y tu agente contesta solo con la voz. */
+    private fun asked(text: String, id: String, run: String) {
+        net.owner.answers["clawcharm.send"] = { JSONObject().put("runId", run) }; talk.send(text, id = id)
+        delta(run, 1, "[[tts:te", "[[tts:te"); delta(run, 2, "xt]]¡Hola, Ana!"); assertEquals(text, texts().last()); delta(run, 3, " ¿Qué necesitas?[[/tts:text]]"); assertEquals(text, texts().last()); assertTrue(talk.busy)
+        chat(K, run, 4, "final", aloud); assertFalse(talk.busy)
+    }
+
+    @Test fun `una respuesta que solo se oye no enseña sus marcas, y espera a su audio`() {
+        line(); stored(); talk.follow(); talk.open = true; asked("Hola", "m1", "r1")
+        assertEquals(listOf("Hola", "Preparando el audio"), texts()); assertTrue(talk.messages.last().waiting); assertTrue(talk.recent(9).none { it.waiting }); assertEquals(1, told.size); assertFalse("tts" in told[0].second || "Ana" in told[0].second)
+        // Al principio OpenClaw solo guarda lo tuyo.
+        stored(yours("Hola", "m1", 10)); talk.loadHistory(); assertEquals(listOf("Hola", "Preparando el audio"), texts())
+        stored(yours("Hola", "m1", 10), voiced(20, "r1", "a1")); talk.loadHistory(); assertEquals(listOf("Hola", ""), texts()); assertEquals("a1", talk.messages.last().clips.single().id)
+        timer.run(60_000); assertEquals(listOf("Hola", ""), texts())
+    }
+    @Test fun `por el canal, el audio se pone donde se esperaba`() {
+        line(); stored(); talk.follow(); talk.open = true; asked("Hola", "m1", "r1")
+        val k = JSONObject().put("id", "k1").put("sessionKey", K).put("at", 20L).put("text", "").put("runId", "r1").put("files", JSONArray().put(JSONObject().put("id", "f1").put("name", "voz.mp3").put("kind", "audio").put("mime", "audio/mpeg").put("size", 9)))
+        talk.told(k); assertEquals(listOf("Hola", ""), texts()); assertEquals(1, talk.messages.last().sounds.size); assertFalse(talk.messages.last().waiting); assertEquals(1, told.size)
+        stored(yours("Hola", "m1", 10)); net.owner.answers["clawcharm.outbox"] = { JSONObject().put("messages", JSONArray().put(k)) }; talk.loadHistory(); timer.run(60_000); assertEquals(listOf("Hola", ""), texts())
+    }
+    @Test fun `si su audio no llega, se lee lo que decía, y se queda en su sitio`() {
+        line(); stored(); talk.follow(); talk.open = true; asked("Hola", "m1", "r1"); stored(yours("Hola", "m1", 10)); talk.loadHistory()
+        timer.run(20_000); assertEquals(listOf("Hola", "¡Hola, Ana! ¿Qué necesitas?"), texts()); assertFalse(talk.messages.last().waiting)
+        // El audio de otra respuesta no es el suyo.
+        stored(yours("Hola", "m1", 10), yours("Otra", "m2", 30), voiced(40, "r2", "a2")); talk.loadHistory(); assertEquals(listOf("Hola", "¡Hola, Ana! ¿Qué necesitas?", "Otra", ""), texts())
+        stored(yours("Otra", "m2", 30)); talk.loadHistory(); assertEquals(listOf("Otra"), texts())
+    }
+    @Test fun `lo que pides desde otro sitio también espera, detrás de tu mensaje`() {
+        line(); stored(yours("Antes", "m0", 1), theirs(2, words("Buenas"))); talk.loadHistory(); chat(K, "r1", 1, "final", aloud); assertEquals(listOf("Antes", "Buenas", "Preparando el audio"), texts())
+        val web = JSONObject().put("role", "user").put("content", "Desde la web").put("timestamp", 10L); val old = arrayOf(yours("Antes", "m0", 1), theirs(2, words("Buenas")), web)
+        stored(*old); timer.run(1000); assertEquals(listOf("Antes", "Buenas", "Desde la web", "Preparando el audio"), texts())
+        stored(*old, yours("Otra", "m2", 30)); talk.loadHistory(); assertEquals(listOf("Antes", "Buenas", "Desde la web", "Preparando el audio", "Otra"), texts())
+        stored(*old, voiced(20, "r1", "a1"), yours("Otra", "m2", 30)); talk.loadHistory(); assertEquals(listOf("Antes", "Buenas", "Desde la web", "", "Otra"), texts())
+        // «Otra» se quedó sin respuesta: lo siguiente que pides fuera no contesta a ella.
+        chat(K, "r3", 1, "final", aloud); stored(*old, voiced(20, "r1", "a1"), yours("Otra", "m2", 30), JSONObject().put("role", "user").put("content", "Y otra").put("timestamp", 50L)); timer.run(1000)
+        assertEquals(listOf("Antes", "Buenas", "Desde la web", "", "Otra", "Y otra", "Preparando el audio"), texts())
+    }
+    @Test fun `la respuesta hablada a tu nota de voz espera, aunque tu nota se guarde en dos mensajes`() {
+        fun note() = JSONObject().put("role", "user").put("content", "").put("timestamp", 10L).put("__openclaw", JSONObject().put("idempotencyKey", talk.messages.first { it.mine }.id + ":user").put("media", JSONArray().put(file("media://inbound/a.ogg"))))
+        val heard = JSONObject().put("role", "user").put("content", "[Audio]\nTranscript:\nHola").put("timestamp", 12L).put("__openclaw", JSONObject().put("idempotencyKey", "otra"))
+        line(); stored(); talk.follow(); talk.open = true; net.owner.answers["clawcharm.send"] = { JSONObject().put("runId", "r1") }; talk.sendNote(ByteArray(9), 1500); chat(K, "r1", 1, "final", aloud); assertEquals("Preparando el audio", texts().last())
+        val file = note(); stored(file); talk.loadHistory(); assertEquals("Preparando el audio", texts().last()); assertEquals(2, talk.messages.size)
+        stored(file, heard); talk.loadHistory(); assertEquals("Preparando el audio", texts().last()); assertEquals(2, talk.messages.size)
+        timer.run(20_000); talk.loadHistory(); assertEquals("¡Hola, Ana! ¿Qué necesitas?", texts().last())
+        stored(file, heard, voiced(20, "r1", "a1")); talk.loadHistory(); assertEquals(2, talk.messages.size); assertEquals("a1", talk.messages.last().clips.single().id)
+    }
+    @Test fun `con la voz apagada, OpenClaw dice que no hay respuesta, pero se lee`() {
+        line(); stored(); talk.follow(); talk.open = true; asked("Hola", "m1", "r1")
+        repeat(2) { talk.event("chat", JSONObject().put("sessionKey", K).put("runId", "r1").put("seq", 1).put("state", "final").put("message", theirs(20, words("No answer was returned. Ask again if you still need one.").put("openclawStatusNotice", true)))) }
+        assertFalse(talk.messages.last().waiting); assertEquals(listOf("Hola", "¡Hola, Ana! ¿Qué necesitas?"), texts()); assertEquals(1, told.size)
+    }
+    @Test fun `de lo que además se lee solo se ve eso, y luego trae su audio`() {
+        line(); stored(); talk.follow(); talk.open = true; delta("r1", 1, "Aquí va.", "Aquí va."); delta("r1", 2, "\n[[tts:text]]Lo leo"); assertEquals(listOf("Aquí va."), texts())
+        chat(K, "r1", 3, "final", "Aquí va.\n[[tts:text]]Lo leo.[[/tts:text]]"); assertEquals(listOf("Aquí va."), texts()); assertEquals("Aquí va.", told.single().second)
+        stored(theirs(20, words("Aquí va."), audio("a1"))); talk.loadHistory(); assertEquals("a1", talk.messages.single().clips.single().id); assertEquals("Aquí va.", texts().single())
+    }
+    @Test fun `una que manda por su cuenta también espera a su audio`() {
+        line(); stored(theirs(5, words("Buenas"))); talk.loadHistory(); chat(K, "r1", 1, "final", aloud); assertEquals(listOf("Buenas", "Preparando el audio"), texts())
+        talk.loadHistory(); assertEquals(listOf("Buenas", "Preparando el audio"), texts())
+        stored(theirs(5, words("Buenas")), voiced(20, "r1", "a1")); talk.loadHistory(); assertEquals(listOf("Buenas", ""), texts())
+    }
+
     // ---- Lo de antes ----
     /** Una conversación entera como la guarda OpenClaw: [windows], cada una de las que ha habido, y [kept], cuántos mensajes conserva al empezar otra. Solo enseña la última, salvo que se le diga junto a qué mensaje de otra: entonces va sin lo que conservó, y con la marca al final. */
     private inner class Server(private val windows: List<List<String>>, private val kept: Int, private val hidden: Set<String> = emptySet(), private val size: Int = 40) {
