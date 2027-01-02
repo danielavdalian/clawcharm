@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -109,7 +108,6 @@ open class ChatActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (resources.getBoolean(R.bool.secure)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val name = text(petRoster.name(), 17f, R.color.on, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER; isAccessibilityHeading = true }
         val call = ring(R.drawable.i_call, tr("Llamar")) { NoteRecorder.detach(this); startActivity(CallActivity.start(this, true)) }
         val left = if (page) ring(R.drawable.i_back, tr("Volver")) { finish() } else ring(R.drawable.i_close, tr("Cerrar el chat")) { finish() }

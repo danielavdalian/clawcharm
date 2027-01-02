@@ -190,7 +190,8 @@ You need JDK 17 or later and the Android SDK (platform 35, build-tools 35.0.0).
 The APK is written to `app/build/outputs/apk/release/`.
 
 - Release builds are signed with the **debug key of the computer that builds them**. An APK signed with another key cannot update an installed copy. Set up your own key before distributing it, and never commit it.
-- `-Psecure=false` is for testing only: it allows screenshots of protected screens. Do not install it on your everyday phone.
+- Every screen can be captured, recorded and cast, including the Gateway key screen, chats and calls.
+- `-Pprueba=true` is for testing only: it feeds calls and voice notes from recordings. Do not install it on your everyday phone.
 
 ## Connect
 

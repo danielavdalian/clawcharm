@@ -9,9 +9,8 @@ android {
         targetSdk = 34
         versionCode = 55
         versionName = "3.15.1"
-        // -Psecure=false solo para poder hacer capturas al probar
-        resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
-        buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())
+        // -Pprueba=true solo para probar: micrófono de mentira que lee grabaciones
+        buildConfigField("boolean", "PRUEBA", (findProperty("prueba")?.toString() == "true").toString())
     }
     buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; signingConfig = signingConfigs.getByName("debug")
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }

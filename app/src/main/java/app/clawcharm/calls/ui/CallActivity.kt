@@ -76,7 +76,6 @@ class CallActivity : Activity() {
     override fun attachBaseContext(c: Context) { super.attachBaseContext(c); applyOverrideConfiguration(android.content.res.Configuration().apply { uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES }) }
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (resources.getBoolean(R.bool.secure)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         top = text("", 15f).apply { gravity = Gravity.CENTER }
         face = ImageView(this)
         state = text("", 16f, R.color.primary, true).apply { gravity = Gravity.CENTER }

@@ -7,7 +7,6 @@ import android.graphics.Matrix
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.clawcharm.R
@@ -85,8 +84,6 @@ class Viewer(private val c: Context, private val f: Attached, private val save: 
         val head = c.row(name.weight(), c.iconButton(R.drawable.i_close, tr("Cerrar la foto")) { close() }, gap = 8).apply { setPadding(c.dp(16), c.dp(10), c.dp(8), c.dp(10)) }
         val foot = c.column(down).apply { setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(16)) }
         d.setContentView(c.column(head, photo, foot).apply { fitsSystemWindows = true; setBackgroundColor(c.getColor(R.color.surface)) })
-        // Es otra ventana: hay que protegerla de las capturas igual que el chat.
-        if (c.resources.getBoolean(R.bool.secure)) d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         d.window?.setLayout(MATCH, MATCH); d.show()
         // Primero la que ya se ve en el chat, y encima la que tiene todo el detalle.
         Pictures.load(f) { if (it != null && d.isShowing) photo.show(it) }

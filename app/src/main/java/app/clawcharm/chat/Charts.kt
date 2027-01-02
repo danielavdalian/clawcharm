@@ -12,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -106,8 +105,6 @@ class Charts(private val c: Context, private val wide: Int) {
         val said = NestedScrollView(c).apply { background = c.round(R.color.lowest, 16); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(c.dp(32)); addView(c.text(t, 16f, R.color.on).apply { setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12)) }) }
         val box = c.column(c.text(tr("El gráfico «%s» quiere enviar esto en tu nombre:", from.name), 14f), said, gap = 12).apply { setPadding(c.dp(24), c.dp(12), c.dp(24), 0) }
         val d = c.dialog(tr("¿Se lo envías a tu agente?")).setView(box).setNegativeButton(tr("Cancelar"), null).setPositiveButton(tr("Enviar")) { _, _ -> conversation.send(t) }.create()
-        // Es otra ventana: hay que protegerla de las capturas igual que el chat.
-        if (c.resources.getBoolean(R.bool.secure)) d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         d.setOnDismissListener { ask = null }; ask = d; d.show()
         // Si estabas tocando el gráfico deprisa, que el siguiente toque no acepte sin querer.
         d.getButton(DialogInterface.BUTTON_POSITIVE).let { b -> b.isEnabled = false; h.postDelayed({ b.isEnabled = true }, 700) }

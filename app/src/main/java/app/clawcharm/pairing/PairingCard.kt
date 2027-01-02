@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.graphics.Typeface
 import android.text.InputType
 import android.view.View
-import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.clawcharm.MainActivity
@@ -43,8 +42,6 @@ class PairingCard(private val a: MainActivity, private val language: () -> View)
         val key = "${OpenClaw.paired}${Pairing.active}${Pairing.requestId}${Pairing.message}"
         if (key == shown) return false
         shown = key; view.removeAllViews(); view.visibility = if (OpenClaw.paired && !Pairing.active) View.GONE else View.VISIBLE
-        // La clave del Gateway no debe salir en capturas ni en la lista de apps recientes.
-        if (a.resources.getBoolean(R.bool.secure) && !OpenClaw.paired) a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         for (v in listOf(host, token)) (v.parent as? LinearLayout)?.removeView(v)
         val id = Pairing.requestId
         if (!OpenClaw.paired || Pairing.active) view.addView(when {
