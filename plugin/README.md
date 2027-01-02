@@ -9,7 +9,7 @@ It is optional. Without it, the app keeps working and writes as if it were the w
 
 ## Install
 
-You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. Call summaries need Clawcharm 3.12.0 or later, and your agent needs 3.13.0 or later to know if you answered its call. Version 1.4.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
+You need OpenClaw 2026.12.15 or later and Clawcharm 3.10.0 or later. Charts and sending files need Clawcharm 3.11.0 or later; an older app shows a chart as a file. The inline call card needs an app and plugin that support it. Your agent needs Clawcharm 3.13.0 or later to know if you answered its call. Version 1.4.0 is tested with OpenClaw 2026.12.15. Run this on the computer where OpenClaw runs.
 
 1. Save a copy of your configuration. `openclaw config file` prints where it is.
 
@@ -116,14 +116,10 @@ If your agent has a limited list of tools, `show_widget` has to be in it. The pl
 
 ## Calls
 
-The app starts each call as a branch of the chat, with OpenClaw's own `sessions.create`: a copy of the conversation, with its own name. What you say goes to that branch, and the chat stays as it was.
+Live calls use a private, memory-only OpenClaw session. A Gateway that does not support private sessions cannot send live voice turns. Spoken turns never enter the regular chat or its model context.
 
-- **When the call starts,** the plugin separates the branch from the chat. Otherwise, OpenClaw wakes your agent in the chat for each thing you say in the call. It also gives the app the summaries your agent has not read yet, for when you call twice in a row.
-- **When you hang up,** the plugin asks your agent, in the branch, for a short summary and writes it in the chat. It does this in OpenClaw, so it works even if you close the app. If a task is still running, the summary waits for it. Anything your agent finishes later in the branch arrives in the chat too.
-- **With your next message in the chat,** your agent also gets the summaries it has not read. Some agents, such as Claude Code, keep their own copy of the conversation and would not see them.
-- A call in which nobody spoke leaves nothing behind. The other branches stay in OpenClaw as `agent:<agent>:clawcharm:call:<id>`.
-
-Only the connection with your fingerprint can prepare a call or hang up, and only for branches of this chat. The summary costs one more turn of your agent for each call.
+- When you hang up after speaking, a call card appears inline. Its spinner is replaced by the summary or a brief error if no summary was available.
+- Only a phone with owner access can request the recap. The plugin gives a standalone completion the words from that call, not the chat history. It stores just the card and the result separately from the conversation, so neither the summary nor its request is added to your next message.
 
 ### Your agent calls you
 
@@ -132,7 +128,7 @@ The plugin gives your agent a tool, `clawcharm_call`:
 | Parameter | What it is |
 |---|---|
 | `reason` | Why it is calling, in up to 120 characters. You hear it when you answer, and it can appear on the lock screen |
-| `details` | Optional. Its own notes for the call, which you do not see. The call starts from the chat as it was before that turn, so without them your agent would not know what it has just done |
+| `details` | Optional. Optional notes for older apps. With same-chat calls, put anything the user needs to hear in the reason |
 | `urgent` | Optional. Rings at night too |
 
 It waits until you answer, decline or do not pick up, and tells your agent which one it was. It also says so when no phone is connected, when it is night for you or when it has called too many times. Every attempt is in the OpenClaw log, without the reason.

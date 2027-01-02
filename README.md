@@ -93,7 +93,7 @@ Talk to your agent as on a phone call, and interrupt it whenever you like.
 
 - **It sounds like a call.** You hear it ringing until your agent picks up and greets you with its own voice. Choose one of the greetings, write yours or turn it off.
 - **No awkward silences.** When you stop talking, a soft sound tells you that it heard you and is thinking. It can also say so out loud, or keep quiet.
-- **Each call is a branch of the chat.** Your agent knows what you have written there, but what you say in the call stays out of it. When you hang up, your agent leaves a short summary in the chat: what you talked about, what it did and what is pending. If a task was still running, its result arrives there too. You need [the channel](#its-own-channel-in-openclaw) with plugin 1.2.0; without it, the call goes on in the chat's own conversation.
+- **Only the call recap appears in chat.** The words you speak stay in a private, temporary call session and are never added to your chat history. When you hang up, a call card shows its duration and a spinner. The card replaces the spinner with a short summary when it is ready. The summary is for you: it does not become a message or an instruction for your agent. With the updated [channel plugin](#its-own-channel-in-openclaw), the card is saved by your OpenClaw and the summary can finish even if you close the app.
 - Use the earpiece, the speaker or headphones.
 - A fast model keeps the conversation going and hands tasks over to your agent. You can also talk directly to your agent, with nothing in between.
 - Software noise cancellation for when the TV is on.

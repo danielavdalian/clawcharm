@@ -1,6 +1,5 @@
 package app.clawcharm.calls.adapters.openclaw
 
-import app.clawcharm.calls.domain.CallHint
 import app.clawcharm.calls.ports.AgentLine
 import app.clawcharm.chat.AgentWatcher
 import app.clawcharm.chat.Conversation
@@ -8,93 +7,90 @@ import app.clawcharm.chat.History
 import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.shared.language.tr
-import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.GwError
 import app.clawcharm.shared.openclaw.Wires
 import app.clawcharm.shared.openclaw.objects
 import app.clawcharm.shared.time.Timer
-import java.text.DateFormat
-import java.util.Date
 import java.util.UUID
 import org.json.JSONObject
 
-/**
- * La llamada va en una rama del chat: tu agente sabe todo lo que habéis hablado, pero lo que se dice en ella no entra allí. Al colgar, el chat recibe un resumen.
- * Si tu OpenClaw no puede abrirla, se habla en la misma conversación que el chat, con [same].
- */
-class CallBranch(
-    private val net: Wires, private val chat: Conversation, private val same: AgentLine, private val pets: PetSettings, private val timer: Timer,
-    /** Mantiene abierta la conexión de propietario hasta que se llama a lo que devuelve. */
-    private val hold: () -> (() -> Unit),
+/** La voz habla con el agente en una sesión en memoria, nunca en el chat ni en una rama persistente. */
+internal class CallLine(
+    private val net: Wires, private val chat: Conversation, private val voices: () -> Boolean,
+    private val loadVoices: (() -> Unit) -> Unit, private val pets: PetSettings, private val timer: Timer,
     private val changed: () -> Unit,
 ) : AgentLine {
     lateinit var watcher: AgentWatcher
     private val owner get() = net.owner
 
-    // ---- Abrirla ----
-    private enum class Step { NEW, OPENING, DONE }
-    private var step = Step.NEW
-    /** La conversación de esta llamada, o null si no tiene una propia. */
+    private var active = false
     private var key: String? = null
-    /** Cambia con cada intento de abrirla y con cada llamada: lo que se pidió para otra ya no vale. */
+    private var opening = false
+    private var problem = ""
     private var attempt = 0
-    private val waiting = ArrayList<() -> Unit>()
-    /** Los resúmenes de otras llamadas que tu agente aún no ha leído: van con tu primera frase. */
-    private var notes = ""
-    /** Se habla en el chat, así que a la llamada le interesa lo que pase en él. */
-    val shared get() = step == Step.DONE && key == null
+    private val closing = LinkedHashSet<String>()
 
-    /** La llamada de tu agente que has contestado: con su nombre se recupera lo que apuntó para ella. Vacío si llamas tú. */
-    private var answers = ""
+    fun begin() { end(); active = true; problem = "" }
+    fun end() {
+        active = false; opening = false; attempt++
+        key?.let(::drop); key = null
+        pending.clear(); mine.clear(); seen.clear(); texts.clear(); written.clear(); own = null; mood = Mood.IDLE
+    }
 
-    /** Empieza una llamada. */
-    fun begin(answers: String = "") { attempt++; step = Step.NEW; key = null; spoken = false; notes = ""; this.answers = answers; clear() }
-    private fun clear() { waiting.clear(); pending.clear(); mine.clear(); seen.clear(); texts.clear(); written.clear(); own = null; mood = Mood.IDLE }
-
-    override fun ready(then: () -> Unit) { var left = 2; fun one() { if (--left == 0) then() }; same.ready(::one); open(::one) }
+    override fun ready(then: () -> Unit) {
+        if (!active) return
+        var left = 2
+        fun one() { if (--left == 0) then() }
+        if (voices()) one() else loadVoices(::one)
+        open(::one)
+    }
     private fun open(then: () -> Unit) {
-        if (step == Step.DONE) { listen(); recover(); flush(); return then() }
-        waiting += then; if (step == Step.OPENING) return
-        step = Step.OPENING; val n = ++attempt
-        fun over(k: String?) {
-            if (n != attempt || step != Step.OPENING) { k?.let(::drop); return }
-            key = k; step = Step.DONE; listen(); val l = waiting.toList(); waiting.clear(); l.forEach { it() }
-        }
-        if (!Channel.owns(chat.key) || !owner.has(PREPARE)) return over(null)
-        timer.after(OPENING) { over(null) }
-        val k = Channel.call(chat.agentInKey, UUID.randomUUID().toString())
-        // Se corta a medias: al volver la conexión se pide otra.
-        fun failed(e: GwError?) { if (e?.code == "CLOSED" && n == attempt && step == Step.OPENING) { step = Step.NEW; waiting.clear() } else over(null) }
-        // El nombre no se puede repetir: por eso lleva los segundos.
-        owner.request("sessions.create", JSONObject().put("key", k).put("agentId", chat.agentInKey).put("parentSessionKey", chat.key).put("fork", true).put("forkFrom", "last-completed")
-            .put("label", tr("Llamada %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date())))) { r, e ->
-            if (r == null) return@request failed(e)
-            owner.request(PREPARE, JSONObject().put("sessionKey", k).apply { if (answers.isNotEmpty()) put("answers", answers) }) { x, f -> if (x == null) { drop(k); failed(f) } else { if (n == attempt) notes = x.optString("notes"); over(k) } }
+        if (key != null) { listen(); recover(); flush(); return then() }
+        if (opening || problem.isNotEmpty()) return
+        opening = true; val n = ++attempt
+        val agent = chat.agentId
+        val k = "agent:$agent:dashboard:incognito-clawcharm-${UUID.randomUUID()}"
+        owner.request("sessions.create", JSONObject().put("key", k).put("agentId", agent).put("incognito", true), 12_000) { r, e ->
+            val got = r?.optString("key") == k
+            if (n != attempt || !active) { if (got || e?.code == "CLOSED" || e?.code == "TIMEOUT") drop(k); return@request }
+            opening = false
+            if (!got) {
+                if (e?.code == "CLOSED" || e?.code == "TIMEOUT") drop(k)
+                if (e?.code != "CLOSED") problem = tr("No he podido abrir una llamada privada.")
+                return@request
+            }
+            key = k; listen(); then()
         }
     }
-    /** Una rama en la que no se ha dicho nada. */
-    private fun drop(k: String) = owner.request("sessions.delete", JSONObject().put("key", k))
+    private fun drop(k: String) {
+        closing += k
+        if (!owner.on) return
+        owner.request("sessions.delete", JSONObject().put("key", k)) { _, e ->
+            if (e?.code !in setOf("CLOSED", "TIMEOUT", "UNAVAILABLE")) closing -= k
+        }
+    }
+    fun linked() = closing.toList().forEach(::drop)
     private fun listen() { key?.let { owner.request("sessions.messages.subscribe", JSONObject().put("key", it)) } }
 
     // ---- Lo que hace tu agente ----
     private var mood = Mood.IDLE
     private var own: String? = null
-    override val run get() = if (key != null) own else same.run
+    override val run get() = own
     private val mine = LinkedHashSet<String>()
     private val seen = HashMap<String, Int>(); private val texts = HashMap<String, String>()
     /** Lo que ha dejado escrito cada respuesta. La de un mensaje que esperaba en cola acaba sin texto: el final se saca de aquí. */
     private val written = HashMap<String, String>()
-    override val connected get() = same.connected
-    override val why get() = same.why
-    override val busy get() = if (key != null) own != null || mood != Mood.IDLE || pending.isNotEmpty() else same.busy
-    override val ours get() = if (key != null) busy && (own?.let { it in mine } ?: pending.isNotEmpty()) else same.ours
-    override val working get() = if (key != null) mood == Mood.WORK else same.working
-    override val answering get() = if (key != null) mood == Mood.TALK else same.answering
-    override fun isMine(run: String) = if (key != null) run in mine else same.isMine(run)
+    override val connected get() = owner.on
+    override val why get() = problem.ifEmpty { owner.reason }
+    override val busy get() = own != null || mood != Mood.IDLE || pending.isNotEmpty()
+    override val ours get() = busy && (own?.let { it in mine } ?: pending.isNotEmpty())
+    override val working get() = mood == Mood.WORK
+    override val answering get() = mood == Mood.TALK
+    override fun isMine(run: String) = run in mine
 
     /** Algo que llega de OpenClaw. Devuelve si es de una llamada, de esta o de otra que ya colgaste: eso no es cosa del chat. */
     fun event(name: String, p: JSONObject): Boolean {
-        val from = p.optString("sessionKey"); if (!Channel.isCall(from)) return false
+        val from = p.optString("sessionKey"); if (":dashboard:incognito-clawcharm-" !in from) return false
         if (from != key) return true
         val run = p.optString("runId"); val seq = p.optInt("seq", -1); val k = "$name$run"
         when (name) {
@@ -147,12 +143,11 @@ class CallBranch(
     }
 
     // ---- Lo que dices ----
-    private class Out(val said: String, val text: String, val mode: String?) { val id = UUID.randomUUID().toString(); var tries = 0; var sent = false }
+    private class Out(val text: String, val mode: String?) { val id = UUID.randomUUID().toString(); var tries = 0; var sent = false }
     private val pending = ArrayList<Out>()
-    private var spoken = false
     override fun say(text: String, hint: String, mode: String?) {
-        if (key == null) return same.say(text, hint, mode)
-        spoken = true; val o = Out(text, notes + hint + text, mode); notes = ""; pending += o; if (own == null) mood = Mood.THINK
+        if (key == null) return failed(why.ifEmpty { tr("No he podido abrir una llamada privada.") })
+        val o = Out(hint + text, mode); pending += o; if (own == null) mood = Mood.THINK
         timer.after(25_000) { if (o in pending && !o.sent) { pending -= o; failed(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", owner.reason.ifEmpty { tr("No llego a tu equipo") })) } }
         flush(); changed()
     }
@@ -171,33 +166,8 @@ class CallBranch(
     }
     private fun failed(why: String) { if (own == null) mood = Mood.IDLE; watcher.failed(why, true); changed() }
     override fun abort() {
-        val k = key ?: return same.abort()
+        val k = key ?: return
         pending.clear(); owner.request("chat.abort", JSONObject().put("sessionKey", k).apply { own?.let { put("runId", it) } }); own = null; mood = Mood.IDLE; changed()
     }
 
-    // ---- Al colgar ----
-    private class Hung(val key: String, val head: String, val ask: String, val free: () -> Unit) { val id = UUID.randomUUID().toString(); var tries = 0 }
-    private val hung = ArrayList<Hung>()
-    /**
-     * Has colgado. Tu agente deja en el chat un resumen de la llamada; lo pide el complemento, así que sale aunque cierres la app.
-     * [time]: lo que ha durado. [untold]: lo hablado con la voz rápida, que él no ha oído. Si no se ha hablado nada, no queda rastro.
-     */
-    fun hang(time: String, untold: String) {
-        val k = key; val late = pending.filter { !it.sent }.joinToString(" ") { it.said }; val any = spoken || untold.isNotEmpty(); begin(); if (k == null) return
-        if (!any) { drop(k); return }
-        val h = Hung(k, tr("Llamada de %s", time.removePrefix("0")), CallHint.summary(untold.takeLast(5000), late.take(1000)), hold()); hung += h; tell(h)
-        // La llave de propietario no se queda abierta esperando: si para entonces no ha vuelto la conexión, sale la próxima vez que abras el chat o llames.
-        timer.after(HOLD) { h.free() }
-    }
-    private fun tell(h: Hung) {
-        if (h !in hung || !owner.on) return
-        owner.request("clawcharm.hang", JSONObject().put("sessionKey", h.key).put("idempotencyKey", h.id).put("head", h.head).put("ask", h.ask), 60_000) { r, e ->
-            if (r != null || e?.code == "INVALID_REQUEST" || e?.code == "FORBIDDEN" || ++h.tries > 8) { hung -= h; h.free() }
-            else if (e?.code != "CLOSED") timer.after(3000) { tell(h) }
-        }
-    }
-    /** Ha vuelto la conexión de propietario. */
-    fun linked() = hung.toList().forEach(::tell)
-
-    private companion object { const val PREPARE = "clawcharm.call"; const val OPENING = 12_000L; const val HOLD = 120_000L }
 }

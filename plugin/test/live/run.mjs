@@ -209,23 +209,37 @@ await check('en cola: la respuesta a lo que mandas mientras contesta lleva su n�
   // Lo que el agente manda con «message» sigue siendo un mensaje suyo, aunque lo haga desde la cola.
   const k = me.owner.events.length; await send(me.owner, 'LENTO otra vez'); await send(me.owner, 'AVISO en cola', { queueMode: 'followup' }); const a = await me.owner.until((e, p) => e === 'plugin.clawcharm.message' && p.text === 'Aviso suelto', k, 30_000); assert.ok(a?.p.own && !a.p.runId, JSON.stringify(a?.p)); await wait(1500)
 })
-await check('llamadas: van en su rama, y al colgar el chat y el agente reciben el resumen', async () => {
-  const key = `agent:main:clawcharm:call:${uuid()}`, o = me.owner, last = async () => textOf((await history(o, K())).at(-1)), say = async text => { const n = o.events.length, r = await o.call('chat.send', { sessionKey: key, message: text, idempotencyKey: uuid() }); assert.ok(r.ok, JSON.stringify(r)); await over(o, r.payload.runId, n) }
-  await over(o, (await send(o, 'antes de LLAMAR')).payload.runId); const before = await last()
-  const made = await o.call('sessions.create', { key, agentId: 'main', parentSessionKey: K(), fork: true, forkFrom: 'last-completed', label: `Llamada ${key.slice(-6)}` }); assert.ok(made.ok, JSON.stringify(made))
-  denied(await me.limited.call('clawcharm.call', { sessionKey: key })); denied(await other.owner.call('clawcharm.call', { sessionKey: key })); assert.equal((await o.call('clawcharm.call', { sessionKey: K() })).error.code, 'INVALID_REQUEST')
-  assert.ok((await o.call('clawcharm.call', { sessionKey: key })).ok); await o.call('sessions.messages.subscribe', { key })
-  // Si siguiera siendo hija del chat, OpenClaw despertaría al agente en él.
-  assert.equal((await o.call('sessions.list', { limit: 100 })).payload.sessions.find(s => s.key === key).parentSessionKey, undefined)
-  await say('dentro de la LLAMADA'); assert.match(JSON.stringify(request('dentro de la LLAMADA').messages), /antes de LLAMAR/); assert.equal(await last(), before)
-  const n = o.events.length, m = me.limited.events.length, h = { sessionKey: key, idempotencyKey: uuid(), head: 'Llamada de 3:05', ask: 'RESUME la llamada' }; denied(await me.limited.call('clawcharm.hang', h)); assert.equal((await o.call('clawcharm.hang', { ...h, sessionKey: K() })).error.code, 'INVALID_REQUEST')
-  const [x, y] = await Promise.all([o.call('clawcharm.hang', h), o.call('clawcharm.hang', h)]); assert.ok(x.ok && y.ok, JSON.stringify([x, y])); assert.ok(x.payload.duplicate || y.payload.duplicate)
-  const is = (e, p) => e === 'plugin.clawcharm.message' && p.note; for (const [c, at] of [[o, n], [me.limited, m]]) { const e = await c.until(is, at); assert.ok(e, 'no llega la nota'); assert.equal(e.p.sessionKey, K()); assert.match(e.p.note, /^Llamada de 3:05\n\n\S/) }
-  const notes = async () => (await history(o, K())).filter(r => r.role === 'assistant' && textOf(r).startsWith('**Llamada de 3:05**')).length; assert.equal(await notes(), 1); assert.match(await last(), /^\*\*Llamada de 3:05/)
-  // Lo que acaba después de colgar también llega al chat.
-  const k = o.events.length; await say('el encargo TARDÍO'); assert.ok(await o.until(is, k), 'no llega lo que acaba tarde'); assert.equal(await notes(), 2)
-  await over(o, (await send(o, 'después de COLGAR')).payload.runId); assert.match(textOf(request('después de COLGAR').messages.findLast(r => r.role === 'user')), /<call_notes [\s\S]*Llamada de 3:05[\s\S]*<\/call_notes>\s+después de COLGAR/)
-  await over(o, (await send(o, 'y otra VEZ')).payload.runId); assert.ok(!textOf(request('y otra VEZ').messages.findLast(r => r.role === 'user')).includes('call_notes'))
+await check('llamadas: solo una ficha; las frases no entran en el historial ni en el siguiente turno', async () => {
+  const o = me.owner, key = K(), privateKey = 'agent:main:dashboard:incognito-clawcharm-' + uuid()
+  const chatOnly = 'TEXTO DEL CHAT NO ES PARTE DE LA LLAMADA'
+  const chat = await send(o, chatOnly); assert.ok(chat.ok); assert.ok(await over(o, chat.payload.runId))
+  const opened = await o.call('sessions.create', { key: privateKey, agentId: 'main', incognito: true })
+  assert.ok(opened.ok, JSON.stringify(opened)); assert.equal(opened.payload.key, privateKey)
+  assert.ok((await o.call('sessions.messages.subscribe', { key: privateKey })).ok)
+  const n = o.events.length, phrase = 'FRASE PRIVADA EN DIRECTO'
+  const voice = await o.call('chat.send', { sessionKey: privateKey, message: phrase, idempotencyKey: uuid(), useTalkSettings: true })
+  assert.ok(voice.ok, JSON.stringify(voice)); assert.ok(await over(o, voice.payload.runId, n))
+  assert.ok((await history(o, privateKey)).some(m => textOf(m).includes(phrase)))
+  assert.ok((await o.call('sessions.delete', { key: privateKey })).ok)
+  const recapOnly = 'MARCA PRIVADA DEL RECAP', h = { sessionKey: key, agentId: 'main', id: uuid(), duration: '3:05', prompt: `RESUME llamada aislada LENTO: ${phrase}; ${recapOnly}` }
+  denied(await me.limited.call('clawcharm.callSummary', h)); denied(await other.owner.call('clawcharm.callSummary', h))
+  assert.equal((await o.call('clawcharm.callSummary', { ...h, sessionKey: K('luna') })).error.code, 'INVALID_REQUEST')
+  const m = me.limited.events.length, is = (e, p, state) => e === 'plugin.clawcharm.message' && p.callSummary?.id === h.id && p.callSummary.state === state
+  const [x, y] = await Promise.all([o.call('clawcharm.callSummary', h), o.call('clawcharm.callSummary', h)])
+  assert.ok(x.ok && y.ok, JSON.stringify([x, y]))
+  const pending = await me.limited.until((e, p) => is(e, p, 'pending'), m); assert.ok(pending); assert.equal(pending.p.callSummary.text, undefined)
+  const ready = await me.limited.until((e, p) => is(e, p, 'ready'), m, 30_000); assert.ok(ready, 'no llegó el resumen')
+  assert.equal(ready.p.callSummary.at, pending.p.callSummary.at); assert.ok(ready.p.callSummary.text)
+  const out = async sessionKey => (await me.limited.call('clawcharm.outbox', { sessionKey })).payload
+  assert.deepEqual((await out(key)).callSummaries.filter(c => c.id === h.id), [ready.p.callSummary])
+  assert.deepEqual((await out(K('luna'))).callSummaries.filter(c => c.id === h.id), [])
+  assert.doesNotMatch(JSON.stringify(request(h.prompt).messages), new RegExp(chatOnly))
+  const leaked = new RegExp(`${phrase}|${recapOnly}|RESUME llamada aislada|call_notes|3:05`)
+  assert.doesNotMatch(JSON.stringify((await out(key)).messages), leaked)
+  assert.doesNotMatch(JSON.stringify(await history(o, key)), leaked)
+  const after = await send(o, 'después de COLGAR'); assert.ok(after.ok); assert.ok(await over(o, after.payload.runId))
+  assert.doesNotMatch(JSON.stringify(request('después de COLGAR').messages), leaked)
+  assert.doesNotMatch(JSON.stringify((await o.call('sessions.list', { limit: 100 })).payload), new RegExp(privateKey))
 })
 /** El agente usa una herramienta. Devuelve lo que ella le contesta. */
 const usage = (tool, args, more = '') => `USA [${tool}] ${JSON.stringify(args)} ${more}${uuid()}`
@@ -253,11 +267,10 @@ await check('te llama: el agente sabe si contestas, si rechazas o si el móvil n
   for (const code of ['QUIET_HOURS', 'CALL_LIMIT']) { const { r } = await call({ reason: 'Hola' }, () => ({ error: { code, message: 'not now.' } })); assert.match(r, new RegExp(`"${code}: not now`)); assert.match(r, /error/) }
   assert.equal((await call({ reason: 'Hola', urgent: true }, () => ({ status: 'declined' }))).got[0].urgent, true)
   const long = await call({ reason: 'x'.repeat(121) }, () => ({ status: 'answered' })); assert.match(long.r, /too long: 121 characters, and the limit is 120/); assert.equal(long.got.length, 0)
-  // Contestas mientras su turno sigue abierto: la rama es de antes, y lo que apuntó le llega con tu primera frase.
-  let id, notes, seen; const got = rings(async a => { id = a.call; const k = `agent:main:clawcharm:call:${uuid()}`; const f = await me.owner.call('sessions.create', { key: k, agentId: 'main', parentSessionKey: K(), fork: true, forkFrom: 'last-completed', label: 'Me llama ' + k.slice(-6) }); assert.ok(f.ok, JSON.stringify(f)); const b = await me.owner.call('clawcharm.call', { sessionKey: k, answers: id }); assert.ok(b.ok, JSON.stringify(b)); notes = b.payload.notes; seen = JSON.stringify(await history(me.owner, k)); return { status: 'answered' } })
-  const t = usage('clawcharm_call', { reason: 'Ya está la copia', details: 'La copia ocupa 12 GB.' }); const s = await settle(me.owner, t); assert.match(await answer(t), /They answered/); await s.over(); assert.equal(got.length, 1)
-  assert.match(notes, /Ya está la copia\n\nLa copia ocupa 12 GB\./); console.log('         la rama sabe del turno que llama:', seen.includes(t.slice(-36)))
-  const k2 = `agent:main:clawcharm:call:${uuid()}`; await me.owner.call('sessions.create', { key: k2, agentId: 'main', parentSessionKey: K(), fork: true, forkFrom: 'last-completed', label: 'Otra ' + k2.slice(-6) }); assert.doesNotMatch((await me.owner.call('clawcharm.call', { sessionKey: k2, answers: id })).payload.notes, /12 GB/, 'solo una vez')
+  // Contestar mientras su turno sigue abierto no abre una rama.
+  const got = rings(() => ({ status: 'answered' }))
+  const t = usage('clawcharm_call', { reason: 'Ya está la copia' }); const s = await settle(me.owner, t); assert.match(await answer(t), /They answered/); await s.over(); assert.equal(got.length, 1)
+  assert.ok((await me.owner.call('sessions.list', { limit: 100 })).payload.sessions.every(s => !s.key.includes(':clawcharm:call:')))
   // Desde una tarea programada no hay nadie que la haya pedido en ese momento, y también puede llamarte.
   { const g = rings(() => ({ status: 'declined' })), m = usage('clawcharm_call', { reason: 'Son las ocho' }), j = await boss.call('cron.add', { name: 'llamar', agentId: 'main', enabled: true, schedule: { kind: 'at', at: new Date(Date.now() + 1500).toISOString() }, sessionTarget: 'isolated', wakeMode: 'now', payload: { kind: 'agentTurn', message: m }, delivery: { mode: 'none' } }); assert.ok(j.ok, JSON.stringify(j)); assert.match(await answer(m, 25000) ?? 'nada', /declined the call/); assert.equal(g.length, 1) }
   // Si paras su respuesta mientras suena, el móvil se entera: OpenClaw no le cuenta a un móvil que ya no se le espera.

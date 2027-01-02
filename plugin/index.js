@@ -8,11 +8,10 @@ import { createOutboundPayloadPlan } from 'openclaw/plugin-sdk/channel-outbound'
 import { readSessionTranscriptVisibleMessageDelta } from 'openclaw/plugin-sdk/context-engine-transcript-runtime'
 import { agentControlText } from 'openclaw/plugin-sdk/interactive-runtime'
 import { getAgentScopedMediaLocalRootsForSources } from 'openclaw/plugin-sdk/media-local-roots'
-import { applySessionEntryPatch, getSessionEntryAsync } from 'openclaw/plugin-sdk/session-store-runtime'
-import { appendAssistantMirrorMessageByIdentity } from 'openclaw/plugin-sdk/session-transcript-runtime'
+import { getSessionEntryAsync } from 'openclaw/plugin-sdk/session-store-runtime'
 import { ID, OWNER, SUMMARY, addPhone, deviceOf, dropPhone, isDevice, mainAgentOf, needsPhone, no, ownerKnown, phones, roleOf } from './src/access.js'
 import { TEMPLATE, conversation, createChannel, fit } from './src/channel.js'
-import { createCalls, createNews } from './src/calls.js'
+import { createCallSummaries } from './src/calls.js'
 import { brief } from './src/cards.js'
 import { createEarlier } from './src/earlier.js'
 import { createOnce } from './src/once.js'
@@ -90,20 +89,14 @@ export default defineChannelPluginEntry({
       if (last) ring(brief(message), sessionKey)   // Has cerrado la app antes de que acabara.
     }
 
-    const news = createNews(open('news', 200, 7 * DAY)), calls = createCalls({
-      agent: api.runtime.subagent, entry: getSessionEntryAsync, patch: applySessionEntryPatch, chat: conversation, notes: async k => (await news.take(k)).before, hung: open('calls', 100, 2 * DAY),
-      warn: t => api.logger.warn(`clawcharm: ${t}`), later: f => void own(f).catch(e => api.logger.error(`clawcharm: ${first(e)}`)),
-      // Se escribe en la conversación, y así el agente también lo recuerda allí.
-      post: async ({ agentId, id, text }) => {
-        const sessionKey = conversation(agentId), sessionId = (await getSessionEntryAsync({ agentId, sessionKey }))?.sessionId; if (!sessionId) throw new Error('call note: this agent has no chat yet')
-        const r = await appendAssistantMirrorMessageByIdentity({ agentId, sessionKey, sessionId, text, idempotencyKey: `${ID}-call:${id}`, config: cfg() })
-        if (!r.ok) throw new Error(`call note: ${r.reason}`)
-        const note = text.replaceAll('**', '')
-        await news.add(sessionKey, id, note)
-        announce({ id, sessionKey, note }); ring(note, sessionKey)
-      },
+    const calls = createCallSummaries({
+      records: open('call-summaries', 500, 60 * DAY),
+      announce: callSummary => announce({ sessionKey: callSummary.sessionKey, callSummary }),
+      later: f => void own(f).catch(() => api.logger.warn('clawcharm: could not store call summary')),
+      complete: ({ prompt, signal }) => api.runtime.llm.complete({
+        messages: [{ role: 'user', content: prompt }], purpose: 'clawcharm.call-summary', maxTokens: 512, signal,
+      }),
     })
-    api.lifecycle.onDispose(api.runtime.events.onSessionTranscriptUpdate(u => calls.hear(u)))
 
     /** Un gráfico. Va con la respuesta del turno en el que lo dibuja; si no es de esta conversación, es un mensaje que manda por su cuenta. */
     const show = async ({ title, html, context }) => {
@@ -121,7 +114,7 @@ export default defineChannelPluginEntry({
     api.registerWidgetPresenter?.(createPresenter({ cfg, agentIn, show }))
 
     // ---- Desde la app ----
-    const turn = createTurn({ api, runtime: () => runtime, tell, news, free: f => own(f) }), uploads = createUploads()
+    const turn = createTurn({ api, runtime: () => runtime, tell, free: f => own(f) }), uploads = createUploads()
     /** Registra un método. [f] recibe quién llama, según el Gateway, y devuelve { ok, ... } o un rechazo. */
     const method = (name, scope, f) => api.registerGatewayMethod(`${ID}.${name}`, async ({ client, params, respond, context }) => {
       gate = context; const device = deviceOf(client); let r
@@ -174,15 +167,12 @@ export default defineChannelPluginEntry({
         if (r.ok) uploads.drop(device, (p.attachments ?? []).map(a => a.upload).filter(Boolean)); return r
       })
     })
-    // La app abre la rama con la conexión de propietario y aquí se termina de preparar. Al colgar, el agente resume y el chat recibe la nota, aunque ya hayas cerrado la app.
-    method('call', 'operator.write', async ({ role, p }) => {
+    // La llamada habla directamente en el chat. El resumen no es un turno ni un mensaje para el agente.
+    method('callSummary', 'operator.write', async ({ role, p }) => {
       if (role !== OWNER) return denied
-      const r = await calls.begin({ sessionKey: p.sessionKey }); return r.ok ? { ...r, notes: r.notes + ringing.notes(p.answers) } : r
-    })
-    method('hang', 'operator.write', async ({ device, role, p }) => {
-      if (role !== OWNER) return denied
-      const id = key(p.idempotencyKey); if (!id) return no('INVALID_REQUEST', 'idempotencyKey is required')
-      return once(`${device}:${id}`, () => calls.hang({ sessionKey: p.sessionKey, id, head: p.head, ask: p.ask }))
+      const id = key(p.id), agentId = agentOf(p.agentId), sessionKey = agentId && conversation(agentId)
+      if (!id || !sessionKey || sessionKey !== p.sessionKey) return no('INVALID_REQUEST', 'id and the agent chat are required')
+      return calls.start({ sessionKey, id, duration: p.duration, prompt: p.prompt })
     })
     // La conexión sin huella no manda texto: solo puede pedir el que guardó la de propietario.
     method('summary', 'operator.write', async ({ device, role, p }) => {
@@ -199,7 +189,11 @@ export default defineChannelPluginEntry({
     })
 
     // Lo que OpenClaw no guarda en la conversación: lo leen las dos conexiones del móvil.
-    method('outbox', 'operator.read', async ({ role, p }) => role ? { ok: true, messages: await outbox.list(String(p.sessionKey ?? ''), Number.isFinite(p.since) ? p.since : undefined) } : denied)
+    method('outbox', 'operator.read', async ({ role, p }) => {
+      if (!role) return denied
+      const sessionKey = String(p.sessionKey ?? ''), since = Number.isFinite(p.since) ? p.since : undefined
+      return { ok: true, messages: await outbox.list(sessionKey, since), callSummaries: await calls.list(sessionKey, since ?? Date.now() - 7 * DAY) }
+    })
     // Junto a qué mensaje sigue la conversación hacia atrás. Solo da su nombre: leerlo es cosa de OpenClaw, con los permisos de quien lo pide.
     const earlier = createEarlier({ read: readSessionTranscriptVisibleMessageDelta })
     method('earlier', 'operator.read', async ({ role, p }) => {

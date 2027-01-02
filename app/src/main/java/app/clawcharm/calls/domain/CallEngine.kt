@@ -21,7 +21,7 @@ import app.clawcharm.shared.time.Timer
 
 /**
  * La llamada, en directo. El micrófono está abierto siempre, también mientras ella piensa o habla.
- * Lo que dices se transcribe sobre la marcha (en tu OpenClaw o, si no puede, en el móvil), entra en la conversación
+ * Lo que dices se transcribe sobre la marcha (en tu OpenClaw o, si no puede, en el móvil), se usa en la llamada privada
  * de tu agente y vuelve con su voz. Si hablas mientras habla ella, se calla en cuanto detecta tu voz y te cede el
  * turno en cuanto entiende una palabra.
  */

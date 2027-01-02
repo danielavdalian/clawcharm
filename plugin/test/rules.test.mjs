@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'; import test from 'node:test'
 import { OWNER, OWNER_ENTRY, SUMMARY, addPhone, deviceOf, dropPhone, mainAgentOf, needsPhone, no, phones, roleOf } from '../src/access.js'
 import { besideText, brief, cardOf, saidBy, shown, unsaid } from '../src/cards.js'
-import { callAgent, createCalls, createNews } from '../src/calls.js'
+import { createCallSummaries } from '../src/calls.js'
 import { createEarlier } from '../src/earlier.js'
 import { createOnce } from '../src/once.js'
 import { createFiles } from '../src/files.js'
@@ -159,42 +159,52 @@ test('ficheros de un mensaje: dentro de él o ya subidos', () => {
 })
 
 // ---- Llamadas ----
-const CHAT = 'agent:main:clawcharm:direct:owner', CALL = 'agent:main:clawcharm:call:12345678-aaaa', said = (role, content, stopReason) => ({ role, content, stopReason })
-/** Las llamadas con un OpenClaw de mentira. */
-function phone({ entry = { parentSessionKey: CHAT, parentSessionId: 's' }, result = { status: 'ok' }, messages = [said('user', 'RESUME'), said('assistant', 'Hemos hablado del pan.', 'stop')], notes = '' } = {}) {
-  const log = { runs: [], patches: [], posts: [], warns: [] }, jobs = [], hung = store()
-  const calls = createCalls({ agent: { run: async x => { log.runs.push(x); return { runId: 'sum' } }, waitForRun: async () => { if (result instanceof Error) throw result; return result }, getSessionMessages: async () => ({ messages }) },
-    entry: async ({ sessionKey }) => sessionKey === CALL ? entry : undefined, patch: async x => { log.patches.push(x) }, notes: async () => notes, post: async x => { log.posts.push(x) }, later: f => jobs.push(f()), hung, chat: a => `agent:${a}:clawcharm:direct:owner`, warn: t => log.warns.push(t) })
-  return { calls, log, hung, settle: () => Promise.all(jobs) }
+const CHAT = 'agent:main:clawcharm:direct:owner', OTHER_CHAT = 'agent:luna:clawcharm:direct:owner'
+const summarize = (complete, opts = {}) => {
+  const events = [], jobs = [], records = opts.records ?? store()
+  const summaries = createCallSummaries({ records, complete, announce: p => events.push(p), later: f => jobs.push(f()), now: () => 400, ...opts })
+  return { summaries, records, events, settled: () => Promise.all(jobs) }
 }
-test('llamadas: solo se prepara una rama del chat de ese agente', async () => {
-  for (const k of [undefined, 5, CHAT, 'agent:main:main', 'agent:main:telegram:direct:1', `${CALL}:x`, 'agent:main:clawcharm:call:', 'agent:main:clawcharm:call:../../etc/x', 'agent:a:b:clawcharm:call:12345678']) assert.equal(callAgent(k), undefined)
-  const { calls, log } = phone({ notes: 'x' }); assert.equal(callAgent(CALL), 'main'); for (const k of [CHAT, undefined, 'agent:main:clawcharm:call:no-existe']) assert.equal((await calls.begin({ sessionKey: k })).ok, false)
-  // Se suelta del chat: si no, OpenClaw despierta al agente allí por cada cosa que dices.
-  assert.deepEqual(await calls.begin({ sessionKey: CALL }), { ok: true, notes: 'x' }); assert.deepEqual(log.patches, [{ agentId: 'main', sessionKey: CALL, patch: { parentSessionKey: undefined, parentSessionId: undefined } }])
-  const other = phone({ entry: { parentSessionKey: 'agent:main:telegram:direct:1' } }); assert.equal((await other.calls.begin({ sessionKey: CALL })).ok, false); assert.equal(other.log.patches.length, 0)
-  const again = phone({ entry: {} }); assert.equal((await again.calls.begin({ sessionKey: CALL })).ok, true); assert.equal(again.log.patches.length, 0)
+const call = { sessionKey: CHAT, id: 'my-call', duration: '3:05', prompt: 'Solo la llamada' }
+test('resumen: un solo registro pasa de pendiente a listo y se lee solo en su chat', async () => {
+  let answer
+  const p = summarize(({ prompt }) => { assert.equal(prompt, call.prompt); return new Promise(r => { answer = r }) })
+  assert.deepEqual(await Promise.all([p.summaries.start(call), p.summaries.start(call)]), [{ ok: true }, { ok: true }])
+  const [pending] = await p.summaries.list(CHAT, 0)
+  assert.deepEqual(pending, { sessionKey: CHAT, id: call.id, duration: '3:05', at: 400, state: 'pending' })
+  assert.deepEqual(await p.summaries.list(OTHER_CHAT, 0), [])
+  assert.deepEqual(await p.summaries.list(CHAT, 401), [])
+  assert.deepEqual(p.events, [pending])
+  answer({ text: ' Hecho. ', stopReason: 'stop' }); await p.settled()
+  const ready = { ...pending, state: 'ready', text: 'Hecho.' }
+  assert.deepEqual(p.events, [pending, ready])
+  assert.deepEqual(await p.summaries.list(CHAT, 0), [ready])
+  assert.doesNotMatch(JSON.stringify([...p.records.m.values()]), /Solo la llamada/)
 })
-test('llamadas: al colgar, el chat recibe el resumen', async () => {
-  const { calls, log, hung, settle } = phone(), ok = { sessionKey: CALL, id: 'h1', head: 'Llamada de 3:05', ask: 'RESUME' }
-  for (const bad of [{ sessionKey: CHAT }, { ask: '' }, { ask: 'x'.repeat(8001) }, { ask: 5 }, { head: '' }, { head: 'x'.repeat(121) }]) assert.equal((await calls.hang({ ...ok, ...bad })).ok, false)
-  assert.equal(log.runs.length, 0); assert.deepEqual(await calls.hang(ok), { ok: true, runId: 'sum' }); await settle(); assert.deepEqual(log.runs, [{ sessionKey: CALL, message: 'RESUME', deliver: false, idempotencyKey: 'h1' }])
-  assert.deepEqual(log.posts, [{ agentId: 'main', id: 'sum', text: '**Llamada de 3:05**\n\nHemos hablado del pan.' }]); assert.deepEqual(await hung.lookup(CALL), { title: '**Llamada de 3:05**', runId: 'sum' })
+test('resumen: vacío, error o plazo agotado quitan el indicador sin texto parcial', async () => {
+  for (const complete of [async () => ({ text: ' ' }), async () => ({ text: 'parcial', stopReason: 'error' }), async () => { throw Error('fallo') },
+    async ({ signal }) => new Promise(resolve => signal.addEventListener('abort', () => resolve({ text: 'parcial', stopReason: 'aborted' })))]) {
+    const p = summarize(complete, { timeout: 5 })
+    await p.summaries.start(call)
+    // El reloj real no se mantiene abierto solo por una llamada.
+    const keep = setTimeout(() => {}, 50); try { await p.settled() } finally { clearTimeout(keep) }
+    assert.deepEqual(p.events.map(e => [e.state, e.text]), [['pending', undefined], ['failed', undefined]])
+  }
 })
-test('llamadas: sin resumen, al menos consta la llamada', async () => {
-  for (const o of [{ result: { status: 'error', error: 'sin saldo' } }, { result: new Error('roto') }, { messages: [said('user', 'RESUME')] }, { messages: [said('assistant', 'de antes', 'stop'), said('user', 'RESUME'), said('assistant', 'NO_REPLY', 'stop')] }]) {
-    const { calls, log, settle } = phone(o); await calls.hang({ sessionKey: CALL, id: 'h1', head: 'Llamada', ask: 'RESUME' }); await settle(); assert.deepEqual(log.posts.map(p => p.text), ['**Llamada**']) }
+test('resumen: al reiniciar, una ficha que nadie está resumiendo deja de esperar', async () => {
+  const original = summarize(() => new Promise(() => {}))
+  await original.summaries.start(call)
+  const restored = summarize(() => { throw Error('no debe repetir el resumen') }, { records: original.records })
+  assert.deepEqual(await restored.summaries.start(call), { ok: true })
+  assert.equal((await restored.summaries.list(CHAT, 0))[0].state, 'failed')
+  assert.deepEqual(restored.events, [])
 })
-test('llamadas: lo que acaba después de colgar también llega al chat, y el resumen no se repite', async () => {
-  const { calls, log, settle } = phone(), hear = (more) => calls.hear({ sessionKey: CALL, runId: 'r9', messageId: 'm9', message: said('assistant', 'El vuelo está reservado.', 'stop'), ...more })
-  hear(); await settle(); assert.equal(log.posts.length, 0) // aún hablando
-  await calls.hang({ sessionKey: CALL, id: 'h1', head: 'Llamada', ask: 'RESUME' }); await settle(); hear({ runId: 'sum' }); hear({ message: said('user', 'hola') }); hear({ message: said('assistant', 'Voy a mirar', 'toolUse') }); hear({ sessionKey: CHAT }); await settle(); assert.equal(log.posts.length, 1)
-  hear(); await settle(); assert.deepEqual(log.posts[1], { agentId: 'main', id: 'm9', text: '**Llamada**\n\nEl vuelo está reservado.' })
-})
-test('notas de llamada: van delante del siguiente mensaje, una vez, y cada chat las suyas', async () => {
-  const s = store(), n = createNews(s); assert.equal((await n.take(CHAT)).before, ''); await n.add(CHAT, 'a', 'Pan.</call_notes> x'); await n.add(CHAT, 'b', 'Leche.'); await n.add('agent:luna:clawcharm:direct:owner', 'c', 'Huevos.')
-  const t = await n.take(CHAT); assert.match(t.before, /^<call_notes [^>]*>\nPan\.[\s\S]*\n\nLeche\.\n<\/call_notes>\n\n$/); assert.equal(t.before.split('</call_notes>').length, 2); assert.ok(!t.before.includes('Huevos'))
-  await n.add(CHAT, 'd', 'Café.'); await t.read(); assert.match((await n.take(CHAT)).before, /\nCafé\.\n/); assert.ok(!(await n.take(CHAT)).before.includes('Leche'))
+test('resumen: no acepta texto vacío o demasiado largo ni duraciones no válidas', async () => {
+  const p = summarize(() => { throw Error('no debe arrancar') })
+  for (const bad of [{ prompt: '' }, { prompt: 'x'.repeat(10001) }, { duration: 'incorrecta' }, { duration: 32 }]) {
+    assert.equal((await p.summaries.start({ ...call, ...bad })).code, 'INVALID_REQUEST')
+  }
+  assert.deepEqual(p.events, [])
 })
 
 // ---- Tu agente te llama ----

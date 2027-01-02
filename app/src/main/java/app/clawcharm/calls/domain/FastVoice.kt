@@ -36,6 +36,7 @@ class FastVoice(
 
     // ---- En la llamada ----
     private val talk = ArrayDeque<Line>()
+    private val recap = ArrayDeque<Line>()
     private var told = 0                      // hasta dónde sabe ya tu agente
     private var call = 0                      // cambia con cada llamada
     private var question = 0                  // y con cada pregunta
@@ -50,14 +51,14 @@ class FastVoice(
     var why = ""; private set
 
     /** [recent]: lo último que hablaste con tu agente, para no empezar de cero. Él ya lo sabe. */
-    fun start(reason: String?, recent: List<Line>) {
-        question++; call++; talk.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false; heard = false
+    fun start(reason: String?, recent: List<Line> = emptyList()) {
+        question++; call++; talk.clear(); recap.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false; heard = false
         using = model?.takeIf { it == settings.lightOk() }
-        recent.forEach { add(it.who, it.text) }; told = talk.size
+        recent.forEach { add(it.who, it.text, record = false) }; told = talk.size
         if (!reason.isNullOrBlank()) add(Line.AGENT, reason)
         if (runner.connected) ready()
     }
-    fun stop() { question++; call++; active = false; busy = false; talk.clear(); missed.clear(); open.clear(); using = null }
+    fun stop() { question++; call++; active = false; busy = false; talk.clear(); recap.clear(); missed.clear(); open.clear(); using = null }
 
     private var warm = false
     /** Primer contacto, antes de que hables, para que la primera respuesta no pague el arranque. */
@@ -103,7 +104,11 @@ class FastVoice(
     internal fun denied(why: String) = DENIED.containsMatchIn(why)
     /** Solo el modelo, los tiempos y el motivo de un fallo. */
     internal fun write(s: String) { journal.log(s); journal.save(listOf(s)) }
-    private fun add(who: Int, t: String) { talk += Line(who, t.replace(Regex("\\s+"), " ").trim()); while (talk.size > 24) { val x = talk.removeFirst(); if (told > 0) told-- else missed += x } }
+    private fun add(who: Int, t: String, record: Boolean = true) {
+        val line = Line(who, t.replace(Regex("\\s+"), " ").trim()); talk += line
+        if (record) { recap += line; if (recap.size > 80) recap.removeFirst() }
+        while (talk.size > 24) { val x = talk.removeFirst(); if (told > 0) told-- else missed += x }
+    }
     /** Lo que ya no se le va a contar en la llamada. */
     private val missed = ArrayList<Line>()
     private fun caughtUp(kept: Int = 0) { missed += talk.drop(told).dropLast(kept); told = talk.size }
@@ -158,10 +163,14 @@ class FastVoice(
         return l.joinToString(" ") { (if (it.who == Line.YOU) me else you) + it.text.take(200) }.replace('[', '(').replace(']', ')')
     }
 
+    fun transcript(): String = if (!heard) "" else recap.joinToString("\n") {
+        (if (it.who == Line.YOU) "User: " else "Assistant: ") + it.text.take(1200)
+    }.let { if (it.length <= 8000) it else it.take(2300).substringBeforeLast('\n', "") + "\n…\n" + it.takeLast(5650).substringAfter('\n', "") }
+
     /** Una pregunta suelta para configurar la app: con el modelo de la charla o, si no hay, con el de tu agente. */
-    fun once(text: String, done: (String?, String) -> Unit) {
+    fun once(text: String, agentId: String = book.id, done: (String?, String) -> Unit) {
         val l = listOfNotNull(model?.takeIf { it == settings.lightOk() }, book.model.takeIf { '/' in it }, model).distinct()
-        fun go(i: Int, why: String) { val m = l.getOrNull(i) ?: return done(null, why); runner.run(book.id, m, text, 40_000) { s, e, _ -> if (s != null) done(s, "") else go(i + 1, e) } }
+        fun go(i: Int, why: String) { val m = l.getOrNull(i) ?: return done(null, why); runner.run(agentId, m, text, 40_000) { s, e, _ -> if (s != null) done(s, "") else go(i + 1, e) } }
         go(0, tr("No veo ningún modelo en tu OpenClaw."))
     }
 

@@ -414,7 +414,7 @@ open class ChatActivity : Activity() {
 
     private fun render() {
         buttons(); recording()
-        val what = news(); val all = conversation.messages.let { if (!conversation.busy && untouched(it)) emptyList() else it }; val end = scroll.scrollY + scroll.height >= flow.height - dp(48)
+        val what = news(); val all = conversation.chatRows.let { if (!conversation.busy && untouched(it)) emptyList() else it }; val end = scroll.scrollY + scroll.height >= flow.height - dp(48)
         val up = if (!conversation.loaded) "" else if (conversation.digging || conversation.flows) tr("Cargando lo anterior") else if (conversation.more) tr("Ver lo anterior") else if (conversation.stuck) tr("Para ver lo anterior, actualiza el complemento de Clawcharm en tu OpenClaw.") else ""
         show(above, up.isNotEmpty()); say(above, up); (conversation.more && !conversation.flows && !conversation.digging || conversation.stuck).let { if (above.isClickable != it) { above.isClickable = it; above.setTextColor(getColor(if (it) R.color.primary else R.color.onv)) } }
         if (what != null) { Art.show(face, what.first); say(state, what.second); if (end && doing.visibility != View.VISIBLE) follow = true }
@@ -477,12 +477,43 @@ open class ChatActivity : Activity() {
         private val body = text("", if (m.local && !m.mine) 14f else 16f, if (m.local && !m.mine) R.color.onv else R.color.on).apply {
             if (m.mine) maxWidth = snug; setTextIsSelectable(true); setLinkTextColor(getColor(if (m.mine) R.color.on else R.color.primary)) }
         private var said: String? = null; private var had = ""; private var pale = m.local && !m.mine
+        private var callShown: CallCard? = null
+        private var callTitle: TextView? = null
+        private var callPending: View? = null
         init {
             orientation = VERTICAL; addView(body, LayoutParams(WRAP, WRAP))
             if (m.mine) background = round(R.color.highest, 22)
+            if (m.call != null) {
+                background = edge(R.color.container, 18); setPadding(dp(14), dp(12), dp(14), dp(12))
+                val icon = ImageView(this@ChatActivity).apply { setImageResource(R.drawable.i_call); imageTintList = tint(R.color.primary); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+                val title = text("", 15f, R.color.on, true).apply { setPadding(dp(8), 0, 0, 0); isAccessibilityHeading = true }
+                callTitle = title
+                addView(row(icon, title).apply { gravity = Gravity.CENTER_VERTICAL; icon.layoutParams = LayoutParams(dp(20), dp(20)) }, 0, LayoutParams(MATCH, WRAP))
+                val progress = android.widget.ProgressBar(this@ChatActivity).apply { isIndeterminate = true; indeterminateTintList = tint(R.color.primary); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+                val label = text(tr("Resumiendo la llamada…"), 14f, R.color.onv).apply { setPadding(dp(8), 0, 0, 0) }
+                callPending = row(progress, label).apply { gravity = Gravity.CENTER_VERTICAL; progress.layoutParams = LayoutParams(dp(16), dp(16)); visibility = GONE }
+                addView(callPending, LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+                (body.layoutParams as LayoutParams).topMargin = dp(8)
+                body.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+        }
+        private fun showCall(c: CallCard): Boolean {
+            if (callShown == c) return false
+            callShown = c; callTitle?.text = tr("Llamada de %s", c.duration)
+            val pending = c.state == CallCard.State.PENDING
+            callPending?.visibility = if (pending) VISIBLE else GONE
+            body.visibility = if (pending) GONE else VISIBLE
+            body.text = when (c.state) {
+                CallCard.State.PENDING -> ""
+                CallCard.State.READY -> pretty(c.summary)
+                CallCard.State.FAILED -> tr("No se pudo resumir la llamada.")
+            }
+            body.setTextColor(getColor(if (c.state == CallCard.State.FAILED) R.color.onv else R.color.on))
+            return true
         }
         /** Lo pone al día. Devuelve si trae algo nuevo. */
         fun show(): Boolean {
+            m.call?.let { return showCall(it) }
             val has = m.sounds.joinToString { "${it.id}${it.at}${it.ms}" } + "|" + extras.mark(m); val new = said != m.text || had != has
             if (said != m.text) { said = m.text; body.text = pretty(m.text) }
             (m.waiting || m.local && !m.mine).let { if (pale != it) { pale = it; body.setTextColor(getColor(if (it) R.color.onv else R.color.on)) } }

@@ -12,8 +12,8 @@ import app.clawcharm.calls.adapters.StoredOwnVoices
 import app.clawcharm.calls.adapters.android.AndroidCallSound
 import app.clawcharm.calls.adapters.android.AndroidPhoneEars
 import app.clawcharm.calls.adapters.android.CallJournal
-import app.clawcharm.calls.adapters.openclaw.CallBranch
-import app.clawcharm.calls.adapters.openclaw.ConversationLine
+import app.clawcharm.calls.adapters.openclaw.CallRecaps
+import app.clawcharm.calls.adapters.openclaw.CallLine
 import app.clawcharm.calls.adapters.openclaw.HearingLanguage
 import app.clawcharm.calls.adapters.openclaw.OpenClawEars
 import app.clawcharm.calls.adapters.openclaw.OpenClawMouth
@@ -22,7 +22,6 @@ import app.clawcharm.calls.adapters.openclaw.OpenClawVoices
 import app.clawcharm.calls.domain.CallEngine
 import app.clawcharm.calls.domain.CallSettings
 import app.clawcharm.calls.domain.FastVoice
-import app.clawcharm.calls.domain.Line
 import app.clawcharm.calls.domain.ModelRace
 import app.clawcharm.calls.domain.Voices
 import app.clawcharm.calls.ports.CallHost
@@ -106,7 +105,7 @@ private fun join() {
         works.end(if (why == null) tr("Listo. Ya hablas con tu agente por el canal de Clawcharm.") else tr("No se ha podido activar: %s", why), why == null); Changes.tell() }
     if (works.begin(tr("Activar el canal de Clawcharm"))) works.ready(::go) else go()
 }
-val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, OpenClaw, channel, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived).also { it.watcher = watcher } }
+val conversation: Conversation by lazy { Conversation(petSettings, agentBook, chatSettings, OpenClaw, channel, timer, { calls.on }, reloadAgents = { agentDesk.load(then = it) }, changed = Changes::tell, arrived = ::arrived) }
 /** Un mensaje de tu agente que no estás viendo: el aviso lleva su texto, salvo que el chat pida la huella y no hayas elegido verlo, y dice de qué agente es si no es del de este chat. */
 private fun arrived(from: String, text: String, mine: Boolean) {
     val here = from == conversation.key
@@ -124,10 +123,16 @@ private val runner by lazy { OpenClawRunner(timer) { agentDesk.load(OpenClaw.own
 val fastVoice: FastVoice by lazy { FastVoice(runner, agentBook, models, petSettings, callSettings, timer, CallJournal) { calls.tell(it) } }
 val modelRace by lazy { ModelRace(runner, fastVoice, agentBook, models, petSettings, callSettings, timer) { OpenClaw.tidy(); Changes.tell() } }
 private val ears by lazy { OpenClawEars(voices) }
-/** Con quién habla la llamada: con tu agente, en una rama del chat. */
-private val callBranch: CallBranch by lazy { CallBranch(OpenClaw, conversation, ConversationLine(conversation, voices, voiceDesk), petSettings, timer, hold = { OpenClaw.hold() }, changed = Changes::tell).also { it.watcher = inCall } }
+private val callLine by lazy {
+    CallLine(OpenClaw, conversation, { voices.known }, { voiceDesk.load(OpenClaw.owner, 5, it) }, petSettings, timer, Changes::tell)
+        .also { it.watcher = inCall }
+}
+private val callRecaps by lazy {
+    CallRecaps(OpenClaw.owner, timer, OpenClaw::hold, conversation::callCard,
+        complete = { agent, prompt, done -> fastVoice.once(prompt, agentId = agent) { text, _ -> done(text) } })
+}
 val callEngine: CallEngine by lazy {
-    CallEngine(ears, AndroidPhoneEars(app, timer, CallJournal), AndroidCallSound(app, callSettings), OpenClawMouth(voices), callBranch, fastVoice,
+    CallEngine(ears, AndroidPhoneEars(app, timer, CallJournal), AndroidCallSound(app, callSettings), OpenClawMouth(voices), callLine, fastVoice,
         object : CallHost {
             override fun changed() = Changes.tell()
             override fun end(why: String) = calls.end(why)
@@ -135,10 +140,10 @@ val callEngine: CallEngine by lazy {
         }, callSettings, petSettings, timer, CallJournal)
 }
 val calls: Calls by lazy {
-    Calls(callEngine, fastVoice, timer, recent = { conversation.recent(4).map { Line(if (it.mine) Line.YOU else Line.AGENT, it.text.take(280)) } },
-        before = { callBranch.begin(agentRing.taken()); Notif.cancelMissed(app); if (BuildConfig.PRUEBA) TestBench.init(app) },
+    Calls(callEngine, fastVoice, timer,
+        before = { agentRing.taken(); callLine.begin(); Notif.cancelMissed(app); if (BuildConfig.PRUEBA) TestBench.init(app) },
         link = { OpenClaw.tidy() }, began = { voiceDesk.refresh { conversation.loadSession() } },
-        hung = callBranch::hang,
+        hung = { time, transcript -> callLine.end(); callRecaps.hang(conversation.key, conversation.agentId, time, transcript) },
         ended = { why -> Lock.touch(); OpenClaw.tidy(); conversation.follow(); if (why != null) Notif.info(app, tr("La llamada se ha cortado"), why) },
         changed = Changes::tell)
 }
@@ -146,12 +151,6 @@ private val inCall = object : AgentWatcher {
     override fun mood(m: Mood) = callEngine.mood(m)
     override fun heard(run: String, text: String, done: Boolean) = callEngine.heard(run, text, done)
     override fun failed(why: String, mine: Boolean) = callEngine.failed(why, mine)
-}
-/** Lo que pasa en el chat solo se oye en la llamada si se está hablando en él. */
-private val watcher = object : AgentWatcher {
-    override fun mood(m: Mood) { if (callBranch.shared) inCall.mood(m) }
-    override fun heard(run: String, text: String, done: Boolean) { if (callBranch.shared) inCall.heard(run, text, done) }
-    override fun failed(why: String, mine: Boolean) { if (callBranch.shared) inCall.failed(why, mine) }
 }
 val callRules by lazy { CallRules(store) }
 val agentRing by lazy { AgentRing(timer) { Gw.awake(app, it) } }
@@ -172,7 +171,7 @@ fun connect() {
     Pairing.init(app, linkSettings, lockSettings,
         paired = { appSettings.setNoAloud(false); appSettings.setNoChannel(false); voiceDesk.load(); PetService.sync(app); join() },
         leaving = channel::forget,
-        forgotten = { calls.end(); channel.reset(); conversation.reset(); voices.reset() })
+        forgotten = { calls.end(); channel.reset(); callRecaps.clear(); conversation.reset(); voices.reset() })
     Changes.always = { Widgets.refreshIfChanged(app) }
     OpenClaw.start(app, linkSettings, ::linked, ::event)
 }
@@ -182,12 +181,12 @@ private fun linked(g: Gw) {
         if (g === OpenClaw.owner) { fastVoice.ready(); voiceDesk.readOwn() }
     }
     if (Pairing.active) Pairing.step()
-    if (g === OpenClaw.owner) { callEngine.linkChanged(); if (g.on) callBranch.linked() }
+    if (g === OpenClaw.owner) { callEngine.linkChanged(); if (g.on) { callLine.linked(); callRecaps.linked() } }
     if (g !== OpenClaw.node && g.link == Link.FAILED) conversation.error = g.reason
     Changes.tell()
 }
 private fun event(name: String, p: JSONObject) {
-    if (callBranch.event(name, p)) return
+    if (callLine.event(name, p)) return
     when (name) {
         "chat", "agent" -> conversation.event(name, p)
         "session.message" -> conversation.written(p)

@@ -130,8 +130,5 @@ class Channel(
         fun starting(e: GwError?) = e?.code == "UNAVAILABLE" && e.details?.optString("reason").orEmpty().startsWith("startup")
         /** Es una conversación del canal. En ella solo se escribe con sus métodos, nunca como la web. */
         fun owns(key: String) = ":clawcharm:direct:" in key
-        /** La rama de una llamada. En ella se habla como la web: el complemento solo la prepara y pide el resumen. */
-        fun isCall(key: String) = ":clawcharm:call:" in key
-        fun call(agent: String, id: String) = "agent:$agent:clawcharm:call:$id"
     }
 }

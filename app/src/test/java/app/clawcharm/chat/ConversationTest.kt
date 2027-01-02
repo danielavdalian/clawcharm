@@ -6,7 +6,6 @@ import app.clawcharm.Pets
 import app.clawcharm.agents.domain.Agent
 import app.clawcharm.agents.domain.AgentBook
 import app.clawcharm.agents.domain.AgentNotes
-import app.clawcharm.pets.domain.Mood
 import app.clawcharm.pets.domain.To
 import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.GwError
@@ -26,13 +25,7 @@ class ConversationTest {
     private val told = ArrayList<Triple<String, String, Boolean>>()
     private val timer = FakeTimer(); private val net = FakeWires()
     private val channel = Channel(LinkSettings(pets.store), net, timer, { "Resumen" }, { "b" }, { talk.moved() }, { talk.fill() })
-    private val talk: Conversation = Conversation(pets.settings, book, ChatSettings(pets.store) { false }, net, channel, timer, { false }, { it() }, {}, { from, text, mine -> told += Triple(from, text, mine) }).also {
-        it.watcher = object : AgentWatcher {
-            override fun mood(m: Mood) {}
-            override fun heard(run: String, text: String, done: Boolean) {}
-            override fun failed(why: String, mine: Boolean) {}
-        }
-    }
+    private val talk: Conversation = Conversation(pets.settings, book, ChatSettings(pets.store) { false }, net, channel, timer, { false }, { it() }, {}, { from, text, mine -> told += Triple(from, text, mine) })
     private fun chat(from: String, run: String, seq: Int, state: String, text: String) = talk.event("chat", JSONObject().put("sessionKey", from).put("runId", run).put("seq", seq).put("state", state)
         .put("message", JSONObject().put("role", "assistant").put("content", text)))
 
@@ -142,9 +135,6 @@ class ConversationTest {
         line(); chat(K, "r1", 1, "delta", "Ho"); chat(K, "r1", 2, "final", "Hola"); talk.told(part("a", "r1")); assertEquals("Hola", talk.messages.single().text); assertEquals(1, told.size)
         chat(K, "r2", 1, "delta", "Ho"); talk.told(part("b", "r2")); chat(K, "r2", 2, "final", "Hola"); assertEquals(listOf("Hola", "Hola"), talk.messages.map { it.text }); assertEquals(2, told.size)
         talk.told(part("c", "r3")); chat(K, "r3", 1, "delta", "Ho"); chat(K, "r3", 2, "final", "Hola"); assertEquals(3, talk.messages.size); assertEquals("Hola", talk.messages.last().text)
-    }
-    @Test fun `las llamadas siguen en la misma conversación`() {
-        line(); talk.send("Hola", voice = true); val p = net.owner.last("chat.send").params; assertEquals(K, p.getString("sessionKey")); assertTrue(p.getBoolean("useTalkSettings"))
     }
     @Test fun `las dos conexiones piden que se les cuente lo del canal, y solo la de propietario lo de siempre`() {
         fun subs(w: app.clawcharm.FakeWire) = w.all("sessions.messages.subscribe").map { it.params.getString("key") }
