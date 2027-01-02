@@ -10,6 +10,7 @@ import app.clawcharm.pets.domain.PetSettings
 import app.clawcharm.shared.language.tr
 import app.clawcharm.shared.openclaw.Channel
 import app.clawcharm.shared.openclaw.GwError
+import app.clawcharm.shared.openclaw.Wire
 import app.clawcharm.shared.openclaw.Wires
 import app.clawcharm.shared.openclaw.objects
 import app.clawcharm.shared.time.Timer
@@ -20,16 +21,20 @@ import org.json.JSONObject
 
 /**
  * La llamada va en una rama del chat: tu agente sabe todo lo que habéis hablado, pero lo que se dice en ella no entra allí. Al colgar, el chat recibe un resumen.
- * Si tu OpenClaw no puede abrirla, se habla en la misma conversación que el chat, con [same].
+ * Las llamadas normales pueden caer al chat ([same]); la placa usa otra conexión y una sesión sin padre ni resumen.
  */
 class CallBranch(
     private val net: Wires, private val chat: Conversation, private val same: AgentLine, private val pets: PetSettings, private val timer: Timer,
     /** Mantiene abierta la conexión de propietario hasta que se llama a lo que devuelve. */
     private val hold: () -> (() -> Unit),
     private val changed: () -> Unit,
+    private val callWire: () -> Wire? = { null },
+    private val callVoices: (then: () -> Unit) -> Unit = { it() },
 ) : AgentLine {
     lateinit var watcher: AgentWatcher
-    private val owner get() = net.owner
+    private val owner get() = isolatedWire ?: net.owner
+    private var isolatedWire: Wire? = null
+    private var isolated = false
 
     // ---- Abrirla ----
     private enum class Step { NEW, OPENING, DONE }
@@ -42,34 +47,49 @@ class CallBranch(
     /** Los resúmenes de otras llamadas que tu agente aún no ha leído: van con tu primera frase. */
     private var notes = ""
     /** Se habla en el chat, así que a la llamada le interesa lo que pase en él. */
-    val shared get() = step == Step.DONE && key == null
+    val shared get() = !isolated && step == Step.DONE && key == null
 
     /** La llamada de tu agente que has contestado: con su nombre se recupera lo que apuntó para ella. Vacío si llamas tú. */
     private var answers = ""
 
     /** Empieza una llamada. */
-    fun begin(answers: String = "") { attempt++; step = Step.NEW; key = null; spoken = false; notes = ""; this.answers = answers; clear() }
+    fun begin(answers: String = "", isolated: Boolean = false) {
+        this.isolated = isolated; isolatedWire = if (isolated) checkNotNull(callWire()) else null
+        attempt++; step = Step.NEW; key = null; spoken = false; notes = ""; this.answers = answers; clear() }
     private fun clear() { waiting.clear(); pending.clear(); mine.clear(); seen.clear(); texts.clear(); written.clear(); own = null; mood = Mood.IDLE }
 
-    override fun ready(then: () -> Unit) { var left = 2; fun one() { if (--left == 0) then() }; same.ready(::one); open(::one) }
+    override fun ready(then: () -> Unit) {
+        var left = 2; fun one() { if (--left == 0) then() }
+        if (isolated) callVoices(::one) else same.ready(::one)
+        open(::one)
+    }
     private fun open(then: () -> Unit) {
         if (step == Step.DONE) { listen(); recover(); flush(); return then() }
         waiting += then; if (step == Step.OPENING) return
         step = Step.OPENING; val n = ++attempt
+        val board = isolated; val wire = owner
+        val agent = chat.agentInKey.ifEmpty { "main" }
+        val isolatedKey = if (board) Channel.call(agent, UUID.randomUUID().toString()) else null
         fun over(k: String?) {
-            if (n != attempt || step != Step.OPENING) { k?.let(::drop); return }
+            if (n != attempt || step != Step.OPENING) { if (!board) k?.let(::drop); return }
             key = k; step = Step.DONE; listen(); val l = waiting.toList(); waiting.clear(); l.forEach { it() }
         }
-        if (!Channel.owns(chat.key) || !owner.has(PREPARE)) return over(null)
-        timer.after(OPENING) { over(null) }
-        val k = Channel.call(chat.agentInKey, UUID.randomUUID().toString())
+        if ((!board && !Channel.owns(chat.key)) || !wire.has(PREPARE)) return over(isolatedKey)
+        timer.after(OPENING) { over(isolatedKey) }
+        val k = isolatedKey ?: Channel.call(chat.agentInKey, UUID.randomUUID().toString())
         // Se corta a medias: al volver la conexión se pide otra.
-        fun failed(e: GwError?) { if (e?.code == "CLOSED" && n == attempt && step == Step.OPENING) { step = Step.NEW; waiting.clear() } else over(null) }
+        fun failed(e: GwError?) { if (e?.code == "CLOSED" && n == attempt && step == Step.OPENING) { step = Step.NEW; waiting.clear() } else over(isolatedKey) }
         // El nombre no se puede repetir: por eso lleva los segundos.
-        owner.request("sessions.create", JSONObject().put("key", k).put("agentId", chat.agentInKey).put("parentSessionKey", chat.key).put("fork", true).put("forkFrom", "last-completed")
-            .put("label", tr("Llamada %s", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date())))) { r, e ->
+        val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date())
+        val params = JSONObject().put("key", k).put("agentId", if (board) agent else chat.agentInKey)
+        if (!board) params.put("parentSessionKey", chat.key).put("fork", true).put("forkFrom", "last-completed")
+        params.put("label", if (board) tr("Llamada desde la placa") + " · " + time else tr("Llamada %s", time))
+        wire.request("sessions.create", params) { r, e ->
             if (r == null) return@request failed(e)
-            owner.request(PREPARE, JSONObject().put("sessionKey", k).apply { if (answers.isNotEmpty()) put("answers", answers) }) { x, f -> if (x == null) { drop(k); failed(f) } else { if (n == attempt) notes = x.optString("notes"); over(k) } }
+            if (board && n != attempt) return@request
+            wire.request(PREPARE, JSONObject().put("sessionKey", k).apply { if (answers.isNotEmpty()) put("answers", answers) }) { x, f ->
+                if (x == null) { if (!board) drop(k); failed(f) } else { if (!board && n == attempt) notes = x.optString("notes"); over(k) }
+            }
         }
     }
     /** Una rama en la que no se ha dicho nada. */
@@ -79,23 +99,23 @@ class CallBranch(
     // ---- Lo que hace tu agente ----
     private var mood = Mood.IDLE
     private var own: String? = null
-    override val run get() = if (key != null) own else same.run
+    override val run get() = if (key != null || isolated) own else same.run
     private val mine = LinkedHashSet<String>()
     private val seen = HashMap<String, Int>(); private val texts = HashMap<String, String>()
     /** Lo que ha dejado escrito cada respuesta. La de un mensaje que esperaba en cola acaba sin texto: el final se saca de aquí. */
     private val written = HashMap<String, String>()
-    override val connected get() = same.connected
-    override val why get() = same.why
-    override val busy get() = if (key != null) own != null || mood != Mood.IDLE || pending.isNotEmpty() else same.busy
-    override val ours get() = if (key != null) busy && (own?.let { it in mine } ?: pending.isNotEmpty()) else same.ours
-    override val working get() = if (key != null) mood == Mood.WORK else same.working
-    override val answering get() = if (key != null) mood == Mood.TALK else same.answering
-    override fun isMine(run: String) = if (key != null) run in mine else same.isMine(run)
+    override val connected get() = if (isolated) callWire()?.on == true else same.connected
+    override val why get() = if (isolated) callWire()?.reason.orEmpty() else same.why
+    override val busy get() = if (key != null || isolated) own != null || mood != Mood.IDLE || pending.isNotEmpty() else same.busy
+    override val ours get() = if (key != null || isolated) busy && (own?.let { it in mine } ?: pending.isNotEmpty()) else same.ours
+    override val working get() = if (key != null || isolated) mood == Mood.WORK else same.working
+    override val answering get() = if (key != null || isolated) mood == Mood.TALK else same.answering
+    override fun isMine(run: String) = if (key != null || isolated) run in mine else same.isMine(run)
 
     /** Algo que llega de OpenClaw. Devuelve si es de una llamada, de esta o de otra que ya colgaste: eso no es cosa del chat. */
-    fun event(name: String, p: JSONObject): Boolean {
+    fun event(name: String, p: JSONObject, board: Boolean = false): Boolean {
         val from = p.optString("sessionKey"); if (!Channel.isCall(from)) return false
-        if (from != key) return true
+        if (from != key || board != isolated) return true
         val run = p.optString("runId"); val seq = p.optInt("seq", -1); val k = "$name$run"
         when (name) {
             "session.message" -> p.optJSONObject("message")?.takeIf { it.optString("role") == "assistant" }?.let { written[run] = History.answer(it, emptyList()) }
@@ -151,7 +171,7 @@ class CallBranch(
     private val pending = ArrayList<Out>()
     private var spoken = false
     override fun say(text: String, hint: String, mode: String?) {
-        if (key == null) return same.say(text, hint, mode)
+        if (key == null) { if (!isolated) same.say(text, hint, mode); return }
         spoken = true; val o = Out(text, notes + hint + text, mode); notes = ""; pending += o; if (own == null) mood = Mood.THINK
         timer.after(25_000) { if (o in pending && !o.sent) { pending -= o; failed(tr("No se ha enviado: %s. Prueba otra vez cuando vuelva la conexión.", owner.reason.ifEmpty { tr("No llego a tu equipo") })) } }
         flush(); changed()
@@ -164,14 +184,14 @@ class CallBranch(
         owner.request("chat.send", p, 60_000) { r, e ->
             if (o !in pending) return@request
             // Se repite con la misma clave: a tu agente le llega una vez.
-            if (e != null && (e.code == "CLOSED" || e.code == "UNAVAILABLE" && e.retryAfter != null) && ++o.tries < 6) { o.sent = false; return@request timer.after((e.retryAfter ?: 1500).coerceAtLeast(500), ::flush) }
+            if (e != null && (e.code == "CLOSED" || e.code == "UNAVAILABLE" && e.retryAfter != null) && ++o.tries < 6) { o.sent = false; return@request timer.after((e.retryAfter ?: 1500).coerceAtLeast(500)) { if (o in pending) flush() } }
             pending -= o; if (e != null) return@request failed(e.message ?: tr("No se ha podido enviar."))
             val id = r!!.optString("runId"); mine += id; if (own == null && (seen["chat$id"] ?: -1) < 0) { own = id; mood = Mood.THINK }; changed()
         }
     }
     private fun failed(why: String) { if (own == null) mood = Mood.IDLE; watcher.failed(why, true); changed() }
     override fun abort() {
-        val k = key ?: return same.abort()
+        val k = key ?: return if (isolated) Unit else same.abort()
         pending.clear(); owner.request("chat.abort", JSONObject().put("sessionKey", k).apply { own?.let { put("runId", it) } }); own = null; mood = Mood.IDLE; changed()
     }
 
@@ -183,6 +203,7 @@ class CallBranch(
      * [time]: lo que ha durado. [untold]: lo hablado con la voz rápida, que él no ha oído. Si no se ha hablado nada, no queda rastro.
      */
     fun hang(time: String, untold: String) {
+        if (isolated) { begin(); return } // cerrar sin reservar ni reutilizar el permiso para un resumen
         val k = key; val late = pending.filter { !it.sent }.joinToString(" ") { it.said }; val any = spoken || untold.isNotEmpty(); begin(); if (k == null) return
         if (!any) { drop(k); return }
         val h = Hung(k, tr("Llamada de %s", time.removePrefix("0")), CallHint.summary(untold.takeLast(5000), late.take(1000)), hold()); hung += h; tell(h)
@@ -190,8 +211,8 @@ class CallBranch(
         timer.after(HOLD) { h.free() }
     }
     private fun tell(h: Hung) {
-        if (h !in hung || !owner.on) return
-        owner.request("clawcharm.hang", JSONObject().put("sessionKey", h.key).put("idempotencyKey", h.id).put("head", h.head).put("ask", h.ask), 60_000) { r, e ->
+        if (h !in hung || !net.owner.on) return
+        net.owner.request("clawcharm.hang", JSONObject().put("sessionKey", h.key).put("idempotencyKey", h.id).put("head", h.head).put("ask", h.ask), 60_000) { r, e ->
             if (r != null || e?.code == "INVALID_REQUEST" || e?.code == "FORBIDDEN" || ++h.tries > 8) { hung -= h; h.free() }
             else if (e?.code != "CLOSED") timer.after(3000) { tell(h) }
         }

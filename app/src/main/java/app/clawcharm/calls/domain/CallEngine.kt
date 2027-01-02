@@ -113,7 +113,7 @@ class CallEngine(
         val call = c ?: return
         if (call.ready) return
         begun = true; if (!away) timer.cancel(cut)
-        call.ready = true; call.caption = if (piped) tr("Habla cuando quieras. También puedes interrumpirme.") else tr("Te escucho.")
+        call.ready = true; call.caption = if (!call.allowPhoneEars) tr("Mantén B para hablar") else if (piped) tr("Habla cuando quieras. También puedes interrumpirme.") else tr("Te escucho.")
         // Empieza ella: con su saludo o, si te ha llamado, diciendo para qué.
         if (!opened) { opened = true; val hi = if (call.reason.isNullOrBlank()) fast.greeting() else call.reason
             if (hi.isBlank()) answered() else { if (call.ringing) { greeting = hi; fast.agentSaid(hi) }; call.caption = if (call.ringing) calling() else hi; call.phase = Mood.TALK; answer.feed("motivo", hi, true)
@@ -202,7 +202,7 @@ class CallEngine(
         if (local) return phone.send(f)
         synchronized(batch) {
             batch.write(down.ulaw(f)); if (batch.size() < 640) return
-            val b = batch.toByteArray(); batch.reset(); timer.post { append(b) }
+            val b = batch.toByteArray(); batch.reset(); val g = gen; timer.post { if (g == gen) append(b) }
         }
     }
     private fun append(b: ByteArray) {
@@ -264,6 +264,11 @@ class CallEngine(
     @Volatile private var local = false
     private val piped get() = !local || phone.piped
     private fun goLocal(why: String) {
+        if (c?.allowPhoneEars == false) {
+            val g = gen
+            timer.post { if (g == gen) host.end(tr("Para llamar desde la placa, tu OpenClaw tiene que poder escuchar.")) }
+            return
+        }
         backlog.clear(); local = true; tailLag = 1000; note(why); phone.choose(phoneHost)
         usePhone(); live(); listen()
     }
@@ -302,6 +307,8 @@ class CallEngine(
     private fun hear(text: String, final: Boolean) {
         val call = c ?: return
         val raw = Words.split(text)
+        // En semidúplex no se corta una respuesta por texto que llegó tarde.
+        if (!call.allowPhoneEars && call.phase == Mood.TALK) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
         if (raw.isNotEmpty()) { if (!everHeard) { everHeard = true; journal.log("primera transcripcion") }; deafNoMore() }
         if (raw.isNotEmpty() && ghost(raw.size, raw.sumOf { it.length })) {
             journal.log("fantasma: ${raw.size} palabras, tono ${heardMs()} ms, hace ${now - passedAt} ms")
@@ -311,7 +318,7 @@ class CallEngine(
         if (call.muted || call.ringing || !call.ready || measuring) { rawSeen = if (final) emptyList() else raw; usedRaw = rawSeen; return }
         // Tu móvil sabe en qué idioma hablas; quien transcribe en tu OpenClaw, no siempre.
         if (!local && !ears.apart() && !Language.writes(text)) { if (final) misheard(call, raw.size); return }
-        if (call.phase == Mood.TALK || now - answer.spokeAt < 1500) segEcho = true
+        if (call.allowPhoneEars && (call.phase == Mood.TALK || now - answer.spokeAt < 1500)) segEcho = true
         val changed = raw != rawSeen; rawSeen = raw
         var w = raw
         // Esa frase ya se envió: solo cuenta lo nuevo, si has seguido hablando o si faltaba el final.
@@ -460,7 +467,7 @@ class CallEngine(
     private fun voice(on: Boolean) {
         val call = c ?: return
         if (!on) timer.after(350) { if (!vad.on && now - vad.lastVoice >= 500) flushPhone() } // también para un «sí» o un «para» sueltos
-        if (!on || call.muted || call.phase != Mood.TALK || softPaused || !answer.sounding || recentFalse() >= 4) return
+        if (!call.allowPhoneEars || !on || call.muted || call.phase != Mood.TALK || softPaused || !answer.sounding || recentFalse() >= 4) return
         // Primero se calla, sin saber aún qué dices. Si resulta ser un ruido, sigue por donde iba.
         softPaused = true; softAt = now; sureVoice = false; answer.hold(true); talking = false
         journal.log("pausa"); timer.cancel(doubt); timer.after(50, doubt)

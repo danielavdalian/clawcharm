@@ -8,13 +8,14 @@ import app.clawcharm.calls.ports.Spoken
 import app.clawcharm.shared.language.Language
 import app.clawcharm.shared.language.tr
 import app.clawcharm.shared.openclaw.GwError
+import app.clawcharm.shared.openclaw.Gw
 import app.clawcharm.shared.openclaw.OpenClaw
 import app.clawcharm.shared.openclaw.Reply
 import org.json.JSONObject
 
 /** Pide la voz a tu OpenClaw. La voz puede estar puesta en «talk» o en «tts», y no todos los servicios admiten los mismos ajustes: si una forma falla, prueba la siguiente. */
-class OpenClawMouth(private val voices: Voices) : Mouth {
-    private val gw get() = OpenClaw.owner
+class OpenClawMouth(private val voices: Voices, private val wire: () -> Gw = { OpenClaw.owner }) : Mouth {
+    private val gw get() = wire()
     private enum class Tune {
         /** En el formato y el modelo más rápidos. */
         FAST,

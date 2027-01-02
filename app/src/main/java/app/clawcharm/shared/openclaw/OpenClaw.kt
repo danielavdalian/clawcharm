@@ -3,6 +3,7 @@ package app.clawcharm.shared.openclaw
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import app.clawcharm.lock.Ident
 import app.clawcharm.lock.Lock
 import app.clawcharm.lock.Vault
 import app.clawcharm.shared.language.tr
@@ -24,6 +25,29 @@ object OpenClaw : Wires {
     override lateinit var limited: Gw; private set
     lateinit var node: Gw; private set
     override val best get() = if (owner.on) owner else limited
+    /** No pertenece a Wires: ni best, ni owner, ni el chat comparten esta conexión. */
+    internal var boardCall: Gw? = null; private set
+    private val callMethods = setOf("sessions.create", "sessions.messages.subscribe", "clawcharm.call",
+        "chat.send", "chat.history", "chat.abort", "talk.catalog", "tts.providers", "tts.status", "tts.speak", "talk.speak",
+        "talk.session.create", "talk.session.appendAudio", "talk.session.close")
+
+    internal fun openBoardCall(i: Ident, linked: () -> Unit, event: (String, JSONObject) -> Unit): Boolean {
+        if (!::node.isInitialized || !paired || pairing() || boardCall != null) return false
+        val g = Gw(app, settings, "owner", "operator", listOf("operator.admin", "operator.read", "operator.write"),
+            listOf("model-run-output", "tool-events", "no-question-input"), hurry = { true },
+            onState = { if (boardCall === it) linked() }, onEvent = event, permit = { it in callMethods })
+        g.ident = i; boardCall = g; g.start()
+        return true
+    }
+
+    internal var onBoardReset: () -> Unit = {}
+    internal fun resetBoardCall() { if (boardCall != null) onBoardReset(); closeBoardCall() }
+
+    internal fun closeBoardCall() {
+        val g = boardCall ?: return
+        boardCall = null; g.ident = null; g.stop()
+    }
+
     val paired get() = settings.paired()
 
     /** [linked]: una conexión ha cambiado de estado. [event]: algo que ha llegado. */
@@ -58,7 +82,7 @@ object OpenClaw : Wires {
     /** Mientras se empareja, las conexiones las lleva [Pairing]. */
     var pairing: () -> Boolean = { false }
     /** Vuelve a probar las que estén esperando. */
-    fun poke() { if (pairing()) return; limited.poke(); node.poke(); owner.poke() }
+    fun poke() { if (pairing()) return; limited.poke(); node.poke(); owner.poke(); boardCall?.poke() }
     /** Abre o cierra conexiones según lo que haga falta en este momento. */
     override fun tidy() {
         if (!::node.isInitialized || pairing()) return
@@ -68,9 +92,9 @@ object OpenClaw : Wires {
         timer.cancel(lock)
         if (ownerIdle) timer.after(4000, lock)
     }
-    fun stop() { owner.stop(); limited.stop(); node.stop() }
+    fun stop() { resetBoardCall(); owner.stop(); limited.stop(); node.stop() }
     /** La dirección ha cambiado: las que no piden huella vuelven a conectar. */
-    fun moved() { limited.stop(); node.stop(); tidy() }
+    fun moved() { resetBoardCall(); limited.stop(); node.stop(); tidy() }
     /** La llave de propietario no se queda en memoria: al cerrar chat y llamada, se olvida. */
     private val lock = Runnable { if (ownerIdle && !pairing()) { owner.stop(); owner.ident = null } }
 

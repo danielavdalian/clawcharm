@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var voice: TextView
     private lateinit var speed: TextView
     private lateinit var set: SettingsRows
+    private val board by lazy { app.clawcharm.esp.ui.EspRows(this) }
     private lateinit var pairing: PairingCard
     private lateinit var perms: Permissions
     private lateinit var aloud: AloudCard
@@ -139,11 +140,16 @@ class MainActivity : Activity() {
         go.setOnClickListener { val t = wish.text.toString().trim(); if (t.isEmpty()) toast(tr("Escribe qué quieres cambiar.")) else set.words.tell(t, { on -> go.isEnabled = !on; go.text = if (on) tr("Pensando") else tr("Ver cambios") }) { wish.setText("") } }
         val ask = row(wish.weight(), iconButton(R.drawable.i_mic, tr("Dictar"), R.color.sc, R.color.onsc, r = 16) { dictate() }).apply { background = round(R.color.surface, 20); setPadding(0, 0, dp(8), 0) }
         callBtn = main("", R.drawable.i_call, 88) { startActivity(CallActivity.start(this)) }
+        // Solo si hay una placa ESP conocida (o con -Pesp=true, o en compilaciones de prueba): sin placa la pantalla es la de siempre.
+        val talk = if (app.clawcharm.esp.ui.EspTalkActivity.visible(this)) arrayOf<View>(tonal(tr("Hablar con la placa"), R.drawable.i_phone, 64, 28) { startActivity(app.clawcharm.esp.ui.EspTalkActivity.intent(this)) }) else emptyArray()
         tools = column(
             row(callBtn.weight(1.35f, dp(88)), tonal(tr("Chat"), R.drawable.i_chat, 88, 28) { startActivity(ChatPage.intent(this)) }.apply { contentDescription = tr("Abrir el chat") }.weight(1f, dp(88)), gap = 8),
+            *talk,
             card(tr("Configúrala con tus palabras"), tr("Di qué quieres cambiar de la app o qué quieres conectar a tu OpenClaw. Verás los cambios antes de aplicarlos."), ask, go),
             group(set.alerts(true)), gap = 16)
-        return pane("", hero, pairing.view, perms.view, line.view, hear.view, aloud.view, tools)
+        // Solo en compilaciones de prueba: la pantalla BLE se abre sin emparejar con OpenClaw.
+        val esp = if (BuildConfig.PRUEBA) arrayOf<View>(button("Prueba BLE con la placa ESP") { startActivity(app.clawcharm.esp.ui.EspActivity.intent(this)) }) else emptyArray()
+        return pane("", hero, pairing.view, perms.view, line.view, hear.view, aloud.view, tools, *esp)
     }
 
     private fun calls() = pane(tr("Así va una llamada"), set.call.whose().apply { setPadding(dp(4), 0, dp(4), 0) },
@@ -158,10 +164,11 @@ class MainActivity : Activity() {
                 h.postDelayed({ if (!calls.on) Notif.ring(applicationContext, tr("Es solo una prueba. ¿Me oyes bien?")) }, 8000)
                 toast(tr("Sonará en 8 segundos. Puedes salir o bloquear el móvil.")) }),
         section("Widget", item(tr("Añadir grande"), icon = R.drawable.i_grid, end = icon(R.drawable.i_add)) { pin(BigWidget::class.java) }, item(tr("Añadir pequeño"), icon = R.drawable.i_grid, end = icon(R.drawable.i_add)) { pin(SmallWidget::class.java) }, *set.widgetRows()),
+        *(if (app.clawcharm.esp.ui.EspTalkActivity.visible(this)) arrayOf<View>(section(tr("Placa de Clawcharm"), *board.all())) else emptyArray()),
         section(tr("Idioma"), set.language()))
 
     override fun onResume() {
-        super.onResume(); front = true; pairing.redraw(); Screens.main = true; OpenClaw.poke(); channel.look(); voiceDesk.refresh { conversation.loadSession() }; refresh(); Changes.listen(onClaw); PetService.sync(this)
+        super.onResume(); front = true; pairing.redraw(); Screens.main = true; OpenClaw.poke(); channel.look(); voiceDesk.refresh { conversation.loadSession() }; refresh(); Changes.listen(onClaw); PetService.sync(this); app.clawcharm.esp.adapters.EspService.sync(this)
     }
 
     var front = false; private set
@@ -182,7 +189,7 @@ class MainActivity : Activity() {
             else -> tr("De momento te escucha el propio móvil. Si añades a tu OpenClaw un servicio que transcriba en directo, por ejemplo ElevenLabs, lo usará él solo.")
         }
         voice.visibility = if (voice.text.isEmpty()) View.GONE else View.VISIBLE
-        callBtn.text = if (calls.on) tr("Volver a la llamada") else tr("Llamar"); set.refresh(); pet.refresh()
+        callBtn.text = if (calls.on) tr("Volver a la llamada") else tr("Llamar"); set.refresh(); pet.refresh(); if (app.clawcharm.esp.ui.EspTalkActivity.visible(this)) board.refresh()
         speed.text = modelRace.status.ifEmpty { if (models.known && fastVoice.model == null && petSettings.light() != Models.NONE) tr("No veo ningún modelo rápido en tu OpenClaw, así que te contesta %s. Puedes elegir otro a mano.", agentBook.label) else "" }; speed.visibility = if (speed.text.isEmpty()) View.GONE else View.VISIBLE
         tools.visibility = if (OpenClaw.paired) View.VISIBLE else View.GONE
         if (!OpenClaw.paired && tab != 0) go(0)

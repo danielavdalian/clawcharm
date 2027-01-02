@@ -18,6 +18,7 @@ import org.json.JSONObject
  */
 object Vault {
     private const val OPEN = "clawcharm.normal"; private const val LOCKED = "clawcharm.huella"; private const val FREE = "clawcharm.libre"
+    private const val BOARD = "clawcharm.placa"
     const val AUTH_SECONDS = 30
     private fun p(c: Context) = c.getSharedPreferences("vault", 0)
 
@@ -35,13 +36,16 @@ object Vault {
         if (alias == FREE) s.setUnlockedDeviceRequired(true)
         return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(s.build()) }.generateKey()
     }
-    private fun put(c: Context, name: String, alias: String, data: ByteArray) {
+    private fun put(c: Context, name: String, alias: String, data: ByteArray, binding: ByteArray? = null) {
         val x = Cipher.getInstance("AES/GCM/NoPadding"); x.init(Cipher.ENCRYPT_MODE, key(alias))
-        p(c).edit().putString(name, Base64.encodeToString(x.iv + x.doFinal(data), Base64.NO_WRAP)).commit()
+        binding?.let(x::updateAAD)
+        val saved = p(c).edit().putString(name, Base64.encodeToString(x.iv + x.doFinal(data), Base64.NO_WRAP)).commit()
+        if (alias == BOARD) check(saved)
     }
-    private fun get(c: Context, name: String, alias: String): ByteArray? {
+    private fun get(c: Context, name: String, alias: String, binding: ByteArray? = null): ByteArray? {
         val b = Base64.decode(p(c).getString(name, null) ?: return null, Base64.NO_WRAP)
         val x = Cipher.getInstance("AES/GCM/NoPadding"); x.init(Cipher.DECRYPT_MODE, key(alias), GCMParameterSpec(128, b, 0, 12))
+        binding?.let(x::updateAAD)
         return x.doFinal(b, 12, b.size - 12)
     }
 
@@ -52,6 +56,16 @@ object Vault {
     fun saveFree(c: Context, i: Ident) = put(c, "free", FREE, i.export())
     fun free(c: Context): Ident? = runCatching { get(c, "free", FREE)?.let(::Ident) }.getOrNull()
     fun dropFree(c: Context) { p(c).edit().remove("free").commit(); runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(FREE) } } }
+    /** Solo para el botón A de la placa que autorizaste. No forma parte de [Lock.ident]. */
+    internal fun saveBoard(c: Context, i: Ident, binding: ByteArray) = put(c, "board", BOARD, i.export(), binding)
+    internal fun hasBoard(c: Context) = p(c).contains("board")
+    internal fun board(c: Context, binding: ByteArray): Ident? = runCatching { get(c, "board", BOARD, binding)?.let(::Ident) }.getOrNull()
+    internal fun dropBoard(c: Context): Boolean {
+        val removed = p(c).edit().remove("board").commit()
+        val keyRemoved = runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(BOARD) } }.isSuccess
+        return removed || keyRemoved
+    }
+
     fun saveLimited(c: Context, i: Ident) = put(c, "limited", OPEN, i.export())
     fun limited(c: Context): Ident? = runCatching { get(c, "limited", OPEN)?.let(::Ident) }.getOrNull()
 
@@ -59,6 +73,7 @@ object Vault {
     fun saveToken(c: Context, slot: String, token: String) = put(c, "t.$slot", OPEN, JSONObject().put("token", token).toString().toByteArray())
 
     fun clear(c: Context) {
+        dropBoard(c)
         p(c).edit().clear().commit()
         runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(OPEN); deleteEntry(LOCKED); deleteEntry(FREE) } }
     }

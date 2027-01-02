@@ -29,6 +29,7 @@ class Gw(
     /** Se ha pedido algo o, con [over], ha llegado su respuesta. */
     private val onCall: (method: String, over: Boolean, e: GwError?) -> Unit = { _, _, _ -> },
     private val onState: (Gw) -> Unit, private val onEvent: (String, JSONObject) -> Unit,
+    private val permit: ((String) -> Boolean)? = null,
 ) : Wire {
     var ident: Ident? = null
     /** Clave general del Gateway. Solo se rellena mientras se empareja y no se guarda. */
@@ -135,7 +136,7 @@ class Gw(
 
     private fun welcome(r: JSONObject) {
         hello = r; error = null; requestId = null; fails = 0; reason = ""
-        r.optJSONObject("auth")?.optString("deviceToken")?.takeIf { it.isNotEmpty() }?.let { Vault.saveToken(app, slot, it) }
+        if (permit == null) r.optJSONObject("auth")?.optString("deviceToken")?.takeIf { it.isNotEmpty() }?.let { Vault.saveToken(app, slot, it) }
         set(Link.ON)
     }
 
@@ -162,7 +163,7 @@ class Gw(
     }
 
     override fun request(method: String, params: JSONObject, timeout: Long, cb: Reply) {
-        if (!on) { h.post { cb(null, GwError("CLOSED", tr("Sin conexión"), null, null)) }; return }
+        if (!on || permit?.invoke(method) == false) { h.post { cb(null, GwError("CLOSED", tr("Sin conexión"), null, null)) }; return }
         onCall(method, false, null); call(method, params, timeout) { r, e -> onCall(method, true, e); cb(r, e) }
     }
     override fun download(path: String, signed: Boolean, cb: (ByteArray?, String?) -> Unit) {

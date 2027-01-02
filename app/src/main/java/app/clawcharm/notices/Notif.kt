@@ -17,6 +17,7 @@ import app.clawcharm.MainActivity
 import app.clawcharm.R
 import app.clawcharm.calls
 import app.clawcharm.calls.ui.CallActivity
+import app.clawcharm.esp.ui.EspCallActivity
 import app.clawcharm.chat.ChatActivity
 import app.clawcharm.petLook
 import app.clawcharm.petRoster
@@ -32,6 +33,7 @@ object Notif {
     private const val RING_MS = 35_000L
     private const val MISSED = 3
     private const val MESSAGE = 4
+    private const val BOARD = 5
     private var infoId = 100
     var ringReason: String? = null; private set
     private var ringAt = 0L
@@ -81,12 +83,12 @@ object Notif {
         val inCall = calls.on; val pet = petLook.shown(); val off = Presence.mood == Mood.OFF
         val icon = Icon.createWithResource(c, R.drawable.ic_stat)
         val b = Notification.Builder(c, "pet").setSmallIcon(R.drawable.ic_stat).setColor(c.getColor(R.color.coral)).setOngoing(true)
-            .setContentTitle(if (inCall) tr("En llamada con %s", petRoster.name()) else if (pet) tr("%s está en pantalla", petRoster.name()) else tr("%s puede avisarte", petRoster.name()))
+            .setContentTitle(if (calls.onBoard) tr("Llamada desde la placa") else if (inCall) tr("En llamada con %s", petRoster.name()) else if (pet) tr("%s está en pantalla", petRoster.name()) else tr("%s puede avisarte", petRoster.name()))
             .setContentText(if (inCall) tr("Toca para volver") else if (off) tr("Sin conexión con tu equipo") else tr("Toca para abrir el chat"))
             .setContentIntent(activity(c, if (inCall) CallActivity.resume(c) else if (OpenClaw.paired) ChatActivity.intent(c) else MainActivity.intent(c), if (inCall) 11 else if (OpenClaw.paired) 10 else 9))
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        if (inCall) b.addAction(Notification.Action.Builder(icon, tr("Colgar"), action(c, "hangup")).build())
-        else if (pet) b.addAction(Notification.Action.Builder(icon, tr("Ocultar"), action(c, "hide")).build())
+        if (inCall && !calls.onBoard) b.addAction(Notification.Action.Builder(icon, tr("Colgar"), action(c, "hangup")).build())
+        else if (!inCall && pet) b.addAction(Notification.Action.Builder(icon, tr("Ocultar"), action(c, "hide")).build())
         return b.build()
     }
 
@@ -106,6 +108,15 @@ object Notif {
         }
         nm(c).notify(RING, b.build().apply { flags = flags or Notification.FLAG_INSISTENT })
     }
+    /** Solo abre la autenticación del sistema para la petición actual de la placa. */
+    fun board(c: Context, ms: Long, id: Int) {
+        val open = activity(c, EspCallActivity.auth(c, id), 15)
+        nm(c).notify(BOARD, Notification.Builder(c, "info").setSmallIcon(R.drawable.ic_stat).setColor(c.getColor(R.color.coral))
+            .setContentTitle(tr("Llamada desde la placa"))
+            .setContentText(tr("Pon la huella para empezar")).setCategory(Notification.CATEGORY_CALL)
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setAutoCancel(true).setTimeoutAfter(ms).setContentIntent(open).setFullScreenIntent(open, true).build())
+    }
+    fun cancelBoard(c: Context) = nm(c).cancel(BOARD)
     fun stopRing(c: Context, end: Boolean = true, unanswered: Boolean = false) {
         nm(c).cancel(RING); if (unanswered) ringReason?.let { missed(c, it) }; if (end) { ringReason = null; onRingEnd?.invoke() }
     }

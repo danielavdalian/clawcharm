@@ -2,8 +2,11 @@ package app.clawcharm.lock
 
 import android.view.View
 import android.widget.LinearLayout
+import app.clawcharm.BuildConfig
 import app.clawcharm.R
 import app.clawcharm.lockSettings
+import app.clawcharm.esp.adapters.EspCall
+import app.clawcharm.esp.adapters.EspSession
 import app.clawcharm.settings.Rows
 import app.clawcharm.shared.design.MATCH
 import app.clawcharm.shared.design.WRAP
@@ -22,7 +25,30 @@ class LockRows(private val r: Rows) {
     private val a = r.a
     fun all(): Array<View> = arrayOf(
         r.line(tr("Para qué se pide"), { val off = lockSettings.off(); if (off.isEmpty()) tr("Para todo") else if (off.size == Sit.entries.size) tr("Nunca, salvo con el móvil bloqueado") else Sit.entries.filter { it.key !in off }.joinToString(", ") { if (Language.ui == "de") it.label else it.label.replaceFirstChar(Char::lowercase) }.replaceFirstChar(Char::uppercase) }, R.drawable.i_lock) { lockWhen() },
-        r.line(tr("Cada cuánto se pide"), { Lock.timeName(lockSettings.after()) }, R.drawable.i_lock) { r.pick(tr("Cada cuánto se pide"), Lock.TIMES, lockSettings.after(), Lock::timeName) { if (it != lockSettings.after()) setLock(lockSettings.off(), it) } })
+        r.line(tr("Cada cuánto se pide"), { Lock.timeName(lockSettings.after()) }, R.drawable.i_lock) { r.pick(tr("Cada cuánto se pide"), Lock.TIMES, lockSettings.after(), Lock::timeName) { if (it != lockSettings.after()) setLock(lockSettings.off(), it) } },
+        *(if (BuildConfig.ESP || Lock.boardEnabled()) arrayOf(r.switch(tr("Permitir llamar desde la placa con el móvil bloqueado"), icon = R.drawable.i_lock, now = Lock::boardEnabled, set = ::board)) else emptyArray()))
+
+    private fun board(on: Boolean) {
+        if (!on) {
+            EspCall.revoke()
+            if (!Lock.disableBoard()) a.toast(tr("No se ha podido borrar el permiso de llamada de la placa."))
+            r.refresh()
+            return
+        }
+        val binding = EspSession.boardProof() ?: return a.toast(tr("Conecta primero tu placa vinculada."))
+        val title = tr("Permitir llamar desde la placa con el móvil bloqueado")
+        a.dialog(title)
+            .setMessage(tr("Quien tenga tu placa podrá iniciar y contestar llamadas y dar órdenes a tu agente con tus permisos (casa, servidores y otros servicios). El móvil guardará una copia de la llave de propietario que la app puede leer sin desbloquearlo. No abre el chat. Si pierdes la placa, desactiva este permiso."))
+            .setPositiveButton(tr("Activar")) { _, _ ->
+                Gate.open(a, title, ok = {
+                    val error = if (EspSession.boardProof()?.contentEquals(binding) == true) Lock.enableBoard(binding)
+                        else tr("Conecta primero tu placa vinculada.")
+                    if (error != null) a.toast(error)
+                    r.refresh()
+                }, no = { r.refresh() })
+            }
+            .setNegativeButton(tr("Cancelar"), null).show()
+    }
 
     private fun lockWhen() {
         val l = Sit.entries; val on = BooleanArray(l.size) { l[it].key !in lockSettings.off() }

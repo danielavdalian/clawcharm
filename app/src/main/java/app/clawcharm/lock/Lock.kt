@@ -14,7 +14,7 @@ import app.clawcharm.shared.language.tr
 /**
  * Cuándo se pide la huella. La llave de propietario sigue guardada bajo ella; lo que cambia es cuánto tiempo la recuerda la app.
  * Con un plazo, la llave se queda solo en memoria. Si quitas la huella de alguna situación, se guarda además una copia
- * que Android no deja leer con el móvil bloqueado. Con el móvil bloqueado se pide siempre.
+ * que Android no deja leer con el móvil bloqueado. Con el móvil bloqueado se pide siempre en esta puerta; la placa tiene su propia excepción, no usa esta puerta ni esta caché.
  */
 object Lock {
     val TIMES = listOf(0, 60, 300, 900, 3600, 4 * 3600, -1)
@@ -66,6 +66,22 @@ object Lock {
         if (s > 0) h.postDelayed(expire, s * 1000L + 500)
     }
     fun forget() { held = null; passedAt = -60_000L }
+    fun boardEnabled() = Vault.hasBoard(app)
+
+    /** Alta siempre tras la huella. La copia no entra en held, passedAt ni ident(). */
+    internal fun enableBoard(binding: ByteArray): String? {
+        val i = runCatching { Vault.owner(app) }.getOrNull() ?: return tr("No puedo abrir la llave de propietario. Vuelve a conectar la app con tu OpenClaw.")
+        return runCatching { Vault.saveBoard(app, i, binding); null }
+            .getOrElse { tr("No se ha podido guardar el permiso de llamada de la placa.") }
+    }
+
+    internal fun disableBoard() = Vault.dropBoard(app)
+    internal fun boardIdent(binding: ByteArray?, sit: Sit): Ident? {
+        val guard = app.getSystemService(KeyguardManager::class.java)
+        if (!BoardCallAccess.allows(boardEnabled(), guard.isDeviceSecure && guard.isDeviceLocked, sit, authenticated = binding != null)) return null
+        return Vault.board(app, binding ?: return null)
+    }
+
     /** Llamar justo después de la huella. */
     fun set(off: Set<String>, after: Int): String? {
         val i = runCatching { Vault.owner(app) }.getOrNull() ?: return tr("No puedo abrir la llave de propietario. Vuelve a conectar la app con tu OpenClaw.")

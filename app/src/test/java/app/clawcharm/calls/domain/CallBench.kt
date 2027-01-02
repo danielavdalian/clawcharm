@@ -29,7 +29,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Una llamada entera de mentira: el micrófono, el altavoz, quien transcribe, el modelo rápido y el agente, con un reloj que se mueve a mano. */
-class CallBench(light: Boolean = false, reason: String? = null, online: Boolean = true, /** Deja pasar un segundo al empezar. */ patient: Boolean = true, vararg settings: Pair<String, Any?>) {
+class CallBench(light: Boolean = false, reason: String? = null, online: Boolean = true, /** Deja pasar un segundo al empezar. */ patient: Boolean = true, vararg settings: Pair<String, Any?>, allowPhoneEars: Boolean = true, service: String? = "elevenlabs") {
     val timer = FakeTimer(); private val random = Random(3)
     val pets = Pets("perpet" to true, *(if (light) emptyArray() else arrayOf<Pair<String, Any?>>("light" to Models.NONE)), "greet" to Greeting.NONE, *settings)
     val calls = CallSettings(pets.store); val journal = ArrayList<String>()
@@ -69,7 +69,7 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
     var clear = 0
     var opens = 0; var refuses = false; /** No contesta al abrirse. */ var silentEars = false; private var current = ""
     private val ears = object : Ears {
-        override fun service() = "elevenlabs"
+        override fun service() = service
         override fun punctuates() = true
         override fun apart() = earsApart
         override fun open(service: String, language: String?, done: (Opening) -> Unit) { opens++; if (silentEars) return
@@ -135,7 +135,7 @@ class CallBench(light: Boolean = false, reason: String? = null, online: Boolean 
 
     // ---- La llamada ----
     var ended: String? = null
-    val call = Call(reason, timer.now)
+    val call = Call(reason, timer.now, allowPhoneEars)
     val engine: CallEngine = CallEngine(ears, phone, sound, mouth, agent, fast, object : CallHost {
         override fun changed() {}
         override fun end(why: String) { ended = why; stop() }

@@ -50,8 +50,9 @@ class FastVoice(
     var why = ""; private set
 
     /** [recent]: lo último que hablaste con tu agente, para no empezar de cero. Él ya lo sabe. */
-    fun start(reason: String?, recent: List<Line>) {
+    fun start(reason: String?, recent: List<Line>, direct: Boolean = false) {
         question++; call++; talk.clear(); missed.clear(); fails = 0; open.clear(); busy = false; active = true; tries = 0; warm = false; heard = false
+        if (direct) { using = null; warm = true; return }
         using = model?.takeIf { it == settings.lightOk() }
         recent.forEach { add(it.who, it.text) }; told = talk.size
         if (!reason.isNullOrBlank()) add(Line.AGENT, reason)

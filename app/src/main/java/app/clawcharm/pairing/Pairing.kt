@@ -55,7 +55,7 @@ object Pairing {
         owner.ident = a; limited.ident = b; node.ident = b
         owner.start(); Changes.tell(); return null
     }
-    private fun stopAll() { for (g in all) { g.stop(); g.shared = null; g.ident = null } }
+    private fun stopAll() { OpenClaw.resetBoardCall(); for (g in all) { g.stop(); g.shared = null; g.ident = null } }
     fun cancel(why: String = "") { active = false; message = why; stopAll(); Vault.clear(app); Changes.tell() }
 
     /** Una conexión ha cambiado: mira qué falta. */

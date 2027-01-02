@@ -12,6 +12,12 @@ android {
         // -Psecure=false solo para poder hacer capturas al probar
         resValue("bool", "secure", (findProperty("secure") ?: "true").toString())
         buildConfigField("boolean", "PRUEBA", ((findProperty("secure") ?: "true").toString() != "true").toString())
+        // -Pesp=true: enseña «Hablar con la placa» en la app normal, sin activar PRUEBA
+        buildConfigField("boolean", "ESP", (findProperty("esp")?.toString() == "true").toString())
+    }
+    // -Psufijo=prueba: se instala junto a la app real (otro applicationId y otra etiqueta). Sin la propiedad, nada cambia.
+    (findProperty("sufijo") as String?)?.takeIf { it.isNotBlank() }?.let { suf ->
+        defaultConfig { applicationIdSuffix = ".$suf"; resValue("string", "app_name", "Clawcharm ESP") }
     }
     buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; signingConfig = signingConfigs.getByName("debug")
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) } }

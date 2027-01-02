@@ -4,21 +4,25 @@ import app.clawcharm.calls.domain.CallEngine
 import app.clawcharm.calls.domain.Voices
 import app.clawcharm.calls.ports.Ears
 import app.clawcharm.calls.ports.Opening
+import app.clawcharm.shared.openclaw.Gw
 import app.clawcharm.shared.openclaw.OpenClaw
 import app.clawcharm.shared.openclaw.Transcription
 import org.json.JSONObject
 
-class OpenClawEars(private val voices: Voices) : Ears {
-    private val gw get() = OpenClaw.owner
-    override fun service() = voices.ears()
-    override fun apart() = voices.apart(voices.ears())
-    override fun punctuates() = voices.ears() == Voices.ELEVEN
-    override fun open(service: String, language: String?, done: (Opening) -> Unit) = Transcription.open(gw, service, language, 15_000) { o, e ->
-        done(when {
-            o == null -> Opening.Refused(e?.message.orEmpty(), e?.code == "CLOSED")
-            !o.fits -> { close(o.id); Opening.WrongFormat }
-            else -> Opening.Ready(o.id)
-        })
+class OpenClawEars(private val voices: Voices, private val wire: () -> Gw = { OpenClaw.owner }, private val remoteOnly: () -> Boolean = { false }) : Ears {
+    private val gw get() = wire()
+    override fun service() = voices.ears() ?: if (remoteOnly()) voices.earsAuto() else null
+    override fun apart() = voices.apart(service())
+    override fun punctuates() = service() == Voices.ELEVEN
+    override fun open(service: String, language: String?, done: (Opening) -> Unit) {
+        val link = gw
+        Transcription.open(link, service, language, 15_000) { o, e ->
+            done(when {
+                o == null -> Opening.Refused(e?.message.orEmpty(), e?.code == "CLOSED")
+                !o.fits -> { Transcription.close(link, o.id); Opening.WrongFormat }
+                else -> Opening.Ready(o.id)
+            })
+        }
     }
     override fun send(id: String, ulaw: ByteArray) = Transcription.send(gw, id, ulaw)
     override fun close(id: String) = Transcription.close(gw, id)

@@ -21,6 +21,8 @@ import app.clawcharm.callEngine
 import app.clawcharm.callSettings
 import app.clawcharm.agentRing
 import app.clawcharm.calls
+import app.clawcharm.esp.adapters.EspButton
+import app.clawcharm.esp.ui.EspCallActivity
 import app.clawcharm.lock.Gate
 import app.clawcharm.lock.Sit
 import app.clawcharm.notices.Notif
@@ -86,7 +88,7 @@ class CallActivity : Activity() {
         down = iconButton(R.drawable.i_down, tr("Minimizar")) { leave() }
         volumeControlStream = android.media.AudioManager.STREAM_VOICE_CALL
         note = text("", 14f).apply { gravity = Gravity.CENTER }
-        face.setOnClickListener { callEngine.interrupt() }; face.defaultFocusHighlightEnabled = false; face.contentDescription = tr("Tócala para interrumpirla")
+        face.setOnClickListener { if (!calls.onBoard) callEngine.interrupt() }; face.defaultFocusHighlightEnabled = false; face.contentDescription = tr("Tócala para interrumpirla")
         buttons = row(gap = 8); exits = row(gap = 8); quiet = row(gap = 8)
         title = text(petRoster.name(), 20f, R.color.on, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         arrange()
@@ -115,16 +117,21 @@ class CallActivity : Activity() {
     private fun handle(i: Intent) {
         shown = ""
         val mode = i.getStringExtra("mode")
-        if (calls.on) { ringing = false; agentRing.over(AgentRing.IN_CALL); Notif.stopRing(this); return }
+        if (calls.onBoard) { if (mode == "resume") startActivity(EspCallActivity.intent(this)); finish(); return }
+        val wake = mode == "ring"
+        setShowWhenLocked(wake || mode == "answer")
+        setTurnScreenOn(wake)
+        if (calls.on) { ringing = false; agentRing.over(AgentRing.IN_CALL); Notif.stopRing(this); render(); return }
+        if (EspButton.asking) { finish(); return }
         when (mode) {
-            "ring" -> { ringing = true; setShowWhenLocked(true); setTurnScreenOn(true); Notif.onRingEnd = onRing; render() }
-            "answer" -> { ringing = true; setShowWhenLocked(true); render(); answer() }
+            "ring" -> { ringing = true; Notif.onRingEnd = onRing; render() }
+            "answer" -> { ringing = true; render(); answer() }
             "start" -> { ringing = false; if (i.getBooleanExtra("unlocked", false)) begin() else ask(tr("Llamar a %s", petRoster.name()), Sit.CALL) { finish() } }
             else -> finish()
         }
     }
 
-    private fun answer() { reason = Notif.takeReason() ?: reason ?: ""; Notif.stopRing(this, false); agentRing.picking(); ask(tr("Contestar"), Sit.ANSWER) { unanswered(); finish() } }
+    private fun answer() { if (calls.onBoard || EspButton.asking) { finish(); return }; reason = Notif.takeReason() ?: reason ?: ""; Notif.stopRing(this, false); agentRing.picking(); ask(tr("Contestar"), Sit.ANSWER) { unanswered(); finish() } }
     /** Has querido contestar, pero la llamada no ha empezado: el motivo se queda en un aviso. */
     private fun unanswered() { if (!ringing) return; agentRing.over(AgentRing.FAILED); Notif.missed(this, reason.orEmpty()) }
     private fun ask(title: String, sit: Sit, no: () -> Unit) {
@@ -133,18 +140,20 @@ class CallActivity : Activity() {
         window.decorView.post { if (!isFinishing) Gate.open(this, title, sit, ok = { asking = false; begin() }, no = { asking = false; no() }) else asking = false }
     }
     private fun begin() {
+        if (calls.onBoard || EspButton.asking) { finish(); return }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED && !Notif.locked(this) && !asking) {
             asking = true; appSettings.setAskedMic(); requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 1); return }
         go()
     }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { asking = false; go() }
     private fun go() {
+        if (calls.onBoard || EspButton.asking) { finish(); return }
         val e = OpenClaw.unlock(); if (e != null) unanswered()
         ringing = false; shown = ""
         if (e != null) { android.widget.Toast.makeText(this, e, android.widget.Toast.LENGTH_LONG).show(); finish(); return }
         agentRing.answered(); calls.start(reason); reason = null; PetService.sync(this); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); render()
         // Si la huella se quedó a medias en otra pantalla, la llamada tiene que verse igualmente.
-        h.postDelayed({ if (!front && !isFinishing && calls.on) startActivity(resume(this)) }, 500)
+        h.postDelayed({ if (!front && !isFinishing && calls.on && !calls.onBoard) startActivity(resume(this)) }, 500)
     }
 
     private var front = false
@@ -155,9 +164,10 @@ class CallActivity : Activity() {
     override fun onDestroy() { if (Notif.onRingEnd === onRing) Notif.onRingEnd = null; super.onDestroy() }
     @Deprecated("Atrás minimiza")
     override fun onBackPressed() = leave()
-    private fun leave() { if (ringing) { agentRing.over(AgentRing.DECLINED); Notif.stopRing(this) }; finish() }
+    private fun leave() { if (ringing && !calls.onBoard && !EspButton.asking) { agentRing.over(AgentRing.DECLINED); Notif.stopRing(this) }; finish() }
 
     private fun render() {
+        if (calls.onBoard || EspButton.asking) { finish(); return }
         val c = calls.now
         if (c == null && !ringing) {
             if (!asking) { finish(); return }
@@ -169,8 +179,8 @@ class CallActivity : Activity() {
             val v = if (c == null) listOf(
                 button(tr("Rechazar"), R.color.hang, R.color.onhang, h = 80, r = 40) { leave() } to 1f, button(tr("Contestar"), R.color.secondary, R.color.onsecondary, R.drawable.i_call, 80, 28) { answer() } to 1f)
             else listOf(
-                button(if (c.muted) tr("Activar micro") else tr("Silenciar"), if (c.muted) R.color.secondary else R.color.high, if (c.muted) R.color.onsecondary else R.color.on, if (c.muted) R.drawable.i_micoff else R.drawable.i_mic, 80, 28) { calls.toggleMute() } to 1f,
-                button(tr("Colgar"), R.color.hang, R.color.onhang, h = 80, r = 40) { calls.end(); finish() }.apply { textSize = 20f } to 1.5f)
+                button(if (c.muted) tr("Activar micro") else tr("Silenciar"), if (c.muted) R.color.secondary else R.color.high, if (c.muted) R.color.onsecondary else R.color.on, if (c.muted) R.drawable.i_micoff else R.drawable.i_mic, 80, 28) { if (!calls.onBoard) calls.toggleMute() } to 1f,
+                button(tr("Colgar"), R.color.hang, R.color.onhang, h = 80, r = 40) { calls.endPhone(); finish() }.apply { textSize = 20f } to 1.5f)
             v.forEachIndexed { i, (x, w) -> x.setPadding(dp(6), dp(4), dp(6), dp(4)); if (i == 0 && c != null) x.textSize = 15f
                 buttons.addView(x, LinearLayout.LayoutParams(0, dp(80), w).apply { if (i > 0) marginStart = dp(8) }) }
             down.visibility = if (c == null) View.INVISIBLE else View.VISIBLE; meter.visibility = down.visibility
@@ -180,13 +190,13 @@ class CallActivity : Activity() {
         if (k != outs) {
             outs = k; exits.removeAllViews(); exits.visibility = if (out.isEmpty()) View.GONE else View.VISIBLE
             if (out.isNotEmpty()) exits.addView(joined(out.map { e -> val on = e == callEngine.exit
-                button(e.label, if (on) R.color.sc else R.color.high, if (on) R.color.onsc else R.color.on, h = 56) { callEngine.exit(e) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                button(e.label, if (on) R.color.sc else R.color.high, if (on) R.color.onsc else R.color.on, h = 56) { if (!calls.onBoard) callEngine.exit(e) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                     isSelected = on; contentDescription = if (on) tr("%s, en uso", e.label) else tr("Escuchar por: %s", e.label) } }), LinearLayout.LayoutParams(MATCH, dp(56)))
         }
         val q = if (c == null) null else callSettings.hush()
         if (q != hush || quiet.childCount == 0) {
             hush = q; quiet.removeAllViews(); quiet.visibility = if (q == null) View.GONE else View.VISIBLE
-            if (q != null) quiet.addView(button(tr("Cancelación de ruido (software)"), if (q) R.color.secondary else R.color.high, if (q) R.color.onsecondary else R.color.on, if (q) R.drawable.i_check else R.drawable.i_noise, 56, 20) { callEngine.hush(!callSettings.hush()); render() }.apply { isSelected = q }, LinearLayout.LayoutParams(MATCH, dp(56)))
+            if (q != null) quiet.addView(button(tr("Cancelación de ruido (software)"), if (q) R.color.secondary else R.color.high, if (q) R.color.onsecondary else R.color.on, if (q) R.drawable.i_check else R.drawable.i_noise, 56, 20) { if (!calls.onBoard) callEngine.hush(!callSettings.hush()); render() }.apply { isSelected = q }, LinearLayout.LayoutParams(MATCH, dp(56)))
         }
         if (c == null) {
             top.text = tr("Te está llamando"); state.text = ""; note.text = ""; caption.text = ""; Art.show(face, Mood.IDLE)
@@ -198,8 +208,8 @@ class CallActivity : Activity() {
 
     companion object {
         private fun i(c: Context, mode: String) = Intent(c, CallActivity::class.java).putExtra("mode", mode).setAction(mode).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        fun start(c: Context, unlocked: Boolean = false) = i(c, "start").putExtra("unlocked", unlocked)
-        fun resume(c: Context) = i(c, "resume")
+        fun start(c: Context, unlocked: Boolean = false) = if (calls.onBoard) EspCallActivity.intent(c) else i(c, "start").putExtra("unlocked", unlocked)
+        fun resume(c: Context) = if (calls.onBoard) EspCallActivity.intent(c) else i(c, "resume")
         fun ring(c: Context) = i(c, "ring")
         fun answer(c: Context) = i(c, "answer")
     }

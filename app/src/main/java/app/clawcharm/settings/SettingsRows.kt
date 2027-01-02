@@ -2,6 +2,7 @@ package app.clawcharm.settings
 
 import android.view.View
 import app.clawcharm.App
+import app.clawcharm.BuildConfig
 import app.clawcharm.MainActivity
 import app.clawcharm.R
 import app.clawcharm.agentNotes
@@ -13,6 +14,7 @@ import app.clawcharm.calls.ui.VoiceRows
 import app.clawcharm.channel
 import app.clawcharm.chatSettings
 import app.clawcharm.consults
+import app.clawcharm.esp.ui.EspActivity
 import app.clawcharm.conversation
 import app.clawcharm.linkSettings
 import app.clawcharm.lock.Gate
@@ -78,7 +80,9 @@ class SettingsRows(private val a: MainActivity) {
         r.onlyIf({ channel.on }, r.line(tr("Conversación nueva automática"), line::renewal, R.drawable.i_add) { line.openRenewal() }),
         r.line(tr("Conectores"), { if (asking) tr("Preguntando a tu OpenClaw") else tr("Canales, habilidades y complementos de tu OpenClaw.") }, R.drawable.i_grid) { if (!asking) connectors.open { asking = it; r.refresh() } },
         r.onlyIf({ OpenClaw.paired && voices.mute }, a.item(tr("Audios de tu agente"), a.text(tr("Apagados en tu OpenClaw. Toca para activarlos."), 14f), R.drawable.i_vol) { aloud() }),
-        a.item(tr("Desconectar este móvil"), icon = R.drawable.i_unlink) { forget() })
+        a.item(tr("Desconectar este móvil"), icon = R.drawable.i_unlink) { forget() },
+        // Solo en compilaciones de prueba (-Psecure=false): herramienta de medida del hito 2 de docs/esp-voz.md.
+        *(if (BuildConfig.PRUEBA) arrayOf<View>(a.item("Prueba BLE con la placa ESP", icon = R.drawable.i_phone) { a.startActivity(EspActivity.intent(a)) }) else emptyArray<View>()))
     fun withOwner(title: String, go: (end: () -> Unit) -> Unit) = r.withOwner(title, go)
     fun work(title: String, go: (end: Rows.End) -> Unit) = r.work(title, go = go)
     /** Vuelve a enseñar el cambio que está en segundo plano. */

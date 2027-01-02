@@ -1,6 +1,7 @@
 package app.clawcharm.calls.adapters
 
 import app.clawcharm.FakeTimer
+import app.clawcharm.FakeWire
 import app.clawcharm.FakeWires
 import app.clawcharm.Pets
 import app.clawcharm.agents.domain.Agent
@@ -31,7 +32,8 @@ class CallBranchTest {
         val said = ArrayList<String>(); override fun isMine(run: String) = false; override fun ready(then: () -> Unit) = then(); override fun say(text: String, hint: String, mode: String?) { said += text }; override fun abort() {} }
     private var holds = 0; private var ready = 0
     private val heard = ArrayList<Triple<String, String, Boolean>>(); private val failed = ArrayList<String>()
-    private val line = CallBranch(net, talk, same, pets.settings, timer, hold = { holds++; var free = false; { if (!free) { free = true; holds-- } } }, changed = {}).also {
+    private val board = FakeWire()
+    private val line = CallBranch(net, talk, same, pets.settings, timer, hold = { holds++; var free = false; { if (!free) { free = true; holds-- } } }, changed = {}, callWire = { board }).also {
         it.watcher = object : AgentWatcher { override fun mood(m: Mood) {}; override fun heard(run: String, text: String, done: Boolean) { heard += Triple(run, text, done) }; override fun failed(why: String, mine: Boolean) { failed += why } } }
     private val chat = "agent:main:clawcharm:direct:owner"
     private val key get() = owner.last("sessions.create").params.getString("key")
@@ -104,4 +106,43 @@ class CallBranchTest {
     @Test fun `una llamada en la que no se ha hablado no deja rastro`() { plugin(); call(); val k = key; line.hang("0:04", ""); assertTrue(owner.all("clawcharm.hang").isEmpty()); assertEquals(k, owner.last("sessions.delete").params.getString("key")); assertEquals(0, holds) }
     @Test fun `lo último que no le llegó va en el resumen`() { plugin(); call(); line.say("Hola", "", null); started("r1"); owner.on = false; line.say("Compra leche", "", null); line.hang("1:00", ""); owner.on = true; line.linked(); assertTrue("Compra leche" in owner.last("clawcharm.hang").params.getString("ask")) }
     @Test fun `las notas de otras llamadas van con tu primera frase, una vez`() { plugin(notes = "<call_notes note=\"x\">\nLlamada de 2:00\n</call_notes>\n\n"); call(); line.say("Hola", "", null); assertTrue(owner.last("chat.send").params.getString("message").startsWith("<call_notes")); line.say("Otra", "", null); assertEquals("Otra", owner.last("chat.send").params.getString("message")) }
+    @Test fun `sin huella la llamada usa su propio enlace y no cae al chat aunque falte el complemento`() {
+        line.begin(isolated = true); line.ready { ready++ }
+        assertEquals(1, ready); assertFalse(line.shared)
+        line.say("Hola", "", null)
+        val out = board.last("chat.send")
+        assertTrue(Channel.isCall(out.params.getString("sessionKey")))
+        assertTrue(owner.all("chat.send").isEmpty()); assertTrue(same.said.isEmpty())
+        out.cb(null, GwError("CLOSED", "Bluetooth cortado", null, null))
+        line.hang("0:10", ""); timer.run(130_000)
+        assertEquals(1, board.all("chat.send").size); assertEquals(0, holds)
+        assertTrue(owner.all("clawcharm.hang").isEmpty()); assertTrue(board.all("clawcharm.hang").isEmpty())
+    }
+
+    @Test fun `al contestar con la placa la preparación y respuesta van por el enlace exclusivo`() {
+        plugin()
+        board.methods = setOf("clawcharm.call")
+        board.answers["sessions.create"] = { JSONObject() }
+        board.answers["clawcharm.call"] = { JSONObject().put("notes", "Nota de la llamada") }
+        line.begin("timbre-123", isolated = true); line.ready { ready++ }
+        line.say("Hola", "", null)
+        assertEquals(1, ready)
+        assertEquals("timbre-123", board.last("clawcharm.call").params.getString("answers"))
+        val params = board.last("sessions.create").params
+        assertFalse(params.has("parentSessionKey")); assertFalse(params.has("fork")); assertFalse(params.has("forkFrom"))
+        assertEquals("Hola", board.last("chat.send").params.getString("message"))
+        assertTrue(owner.all("clawcharm.call").isEmpty()); assertTrue(same.said.isEmpty())
+    }
+
+    @Test fun `la apertura tardía de una llamada sin huella no reutiliza la conexión normal`() {
+        plugin(); board.methods = setOf("clawcharm.call")
+        line.begin(isolated = true); line.ready { ready++ }
+        val open = board.last("sessions.create")
+        line.hang("0:01", "")
+        call()
+        open.cb(JSONObject(), null); timer.run(130_000)
+        assertEquals(1, ready); assertTrue(board.all("clawcharm.call").isEmpty())
+        assertTrue(owner.all("sessions.delete").isEmpty()); assertEquals(0, holds)
+    }
+
 }

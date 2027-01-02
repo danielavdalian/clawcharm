@@ -75,17 +75,18 @@ class PetService : Service() {
     }
 
     private var notified = ""
-    private fun kind() = "${calls.on}${petLook.shown()}${Presence.mood == Mood.OFF}"
+    private fun kind() = "${calls.on}${calls.onBoard}${petLook.shown()}${Presence.mood == Mood.OFF}"
     private var jobs = 0
     private val wanted get() = petLook.shown() || linkSettings.alerts() || calls.on || jobs > 0
     private fun foreground() {
         notified = kind()
         val n = Notif.ongoing(this)
         // El micrófono solo se declara durante una llamada; Android lo muestra en la barra de estado.
-        val mic = calls.on && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val mic = calls.now?.allowPhoneEars == true && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         try {
-            if (Build.VERSION.SDK_INT >= 30 && (mic || base != 0)) startForeground(Notif.PET, n, base or if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            if (calls.onBoard) startForeground(Notif.PET, n, base)
+            else if (Build.VERSION.SDK_INT >= 30 && (mic || base != 0)) startForeground(Notif.PET, n, base or if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
             else startForeground(Notif.PET, n)
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= 34) startForeground(Notif.PET, n, base) else startForeground(Notif.PET, n)

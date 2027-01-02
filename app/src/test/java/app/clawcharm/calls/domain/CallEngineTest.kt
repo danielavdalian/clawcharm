@@ -11,6 +11,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallEngineTest {
+    @Test fun `una llamada restringida se corta sin usar el micrófono del móvil si falta la escucha remota`() {
+        val b = CallBench(allowPhoneEars = false, service = null)
+        assertFalse(b.phoneListens); assertNotNull(b.ended)
+    }
+
+    @Test fun `en la placa ni el audio ni una transcripción tardía interrumpen la respuesta`() {
+        val b = CallBench(allowPhoneEars = false, reason = "Esta respuesta es larga para que puedas intentar interrumpirla mientras está sonando.")
+        assertTrue(b.speaking)
+        b.wait(600, 7000)
+        b.final("Para ahora.")
+        assertTrue(b.speaking); assertFalse(b.held); assertEquals(0, b.agent.orders.size)
+        b.until { !b.speaking }
+        assertEquals(1, b.finished.size)
+    }
+
+    @Test fun `una acción de colgar del móvil no puede colgar la placa`() {
+        val b = CallBench()
+        b.stop()
+        val calls = app.clawcharm.calls.Calls(b.engine, b.fast, b.timer, { emptyList() }, {}, {}, {}, { _, _ -> }, {}, {})
+        calls.start(boardOnly = true); assertTrue(calls.onBoard)
+        calls.endPhone(); assertTrue(calls.on)
+        calls.end(); assertFalse(calls.on)
+        calls.start(); assertFalse(calls.onBoard)
+        calls.endPhone(); assertFalse(calls.on)
+    }
+
     // ---- Tu turno ----
     @Test fun `al callar, lo que has dicho llega una vez a tu agente`() {
         val b = CallBench(); assertTrue(b.call.ready); b.say("¿Qué tengo mañana por la tarde?")

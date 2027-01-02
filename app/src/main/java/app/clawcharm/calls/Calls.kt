@@ -25,15 +25,17 @@ class Calls(
 ) {
     var now: Call? = null; private set
     val on get() = now != null
+    val onBoard get() = now?.allowPhoneEars == false
+    fun endPhone() { if (!onBoard) end() }
     val clock get() = now?.clock(timer.now).orEmpty()
 
-    fun start(reason: String? = null) {
+    fun start(reason: String? = null, boardOnly: Boolean = false) {
         if (on) return
         before()
-        val c = Call(reason, timer.now); now = c
+        val c = Call(reason, timer.now, allowPhoneEars = !boardOnly); now = c
         link()
         // Una llamada tuya empieza de cero: lo que se habló en el chat lo sabe tu agente, y la voz rápida se lo pregunta. Si te llama él, es por algo de lo que estabais hablando.
-        fast.start(reason, if (reason.isNullOrBlank()) emptyList() else recent()); engine.start(c); began(); changed()
+        fast.start(reason, if (boardOnly || reason.isNullOrBlank()) emptyList() else recent(), direct = boardOnly); engine.start(c); began(); changed()
     }
     fun toggleMute() { now?.let { it.muted = !it.muted; engine.muteChanged(); changed() } }
     fun end(why: String? = null) { val c = now ?: return; engine.stop(); hung(c.clock(timer.now), fast.untold()); fast.stop(); now = null; ended(why); changed() }

@@ -4,7 +4,7 @@ import app.clawcharm.pets.domain.Mood
 import app.clawcharm.shared.language.tr
 
 /** Una llamada en curso: lo que se ve en la pantalla. */
-class Call(val reason: String?, private val startedAt: Long) {
+class Call(val reason: String?, private val startedAt: Long, val allowPhoneEars: Boolean = true) {
     var phase = Mood.IDLE
         set(v) { if (field != v) { field = v; moved() } }
     /** Ha cambiado lo que hace. */
